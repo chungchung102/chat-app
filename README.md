@@ -1,0 +1,11 @@
+# Chat 1-1: Spring Boot + React
+
+Cần: JDK 17, Maven, Node.js 20+, Docker (hoặc MongoDB cài sẵn).
+
+1. `docker compose up -d`
+2. `cd backend && mvn spring-boot:run`  (cổng 8080)
+3. `cd frontend && npm install && npm run dev`  (http://localhost:3000)
+
+Thử: đăng ký 2 tài khoản ở 2 trình duyệt (một cái dùng cửa sổ ẩn danh) rồi nhắn cho nhau.
+
+Khi đưa lên mạng: đặt biến JWT_SECRET (từ 32 ký tự) và dùng HTTPS.
