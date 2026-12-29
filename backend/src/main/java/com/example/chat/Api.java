@@ -1,10 +1,20 @@
 package com.example.chat;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.security.Principal;
+import java.time.Instant;
+import org.bson.types.ObjectId;
+import org.springframework.core.io.Resource;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.gridfs.GridFsTemplate;
+import org.springframework.http.*;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.web.multipart.MultipartFile;
 import java.util.*;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
-import org.springframework.http.HttpStatus;
 import org.springframework.messaging.simp.user.SimpUserRegistry;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.web.bind.annotation.*;
@@ -20,8 +30,9 @@ record Contacts(List<Friend> friends, List<String> requests) {}
 class Api {
     private final Users users; private final Messages messages;
     private final BCryptPasswordEncoder encoder; private final Jwt jwt;
-    private final Friendships friendships; private final SimpUserRegistry online; private final Groups groups;
-    Api(Users u, Messages m, BCryptPasswordEncoder e, Jwt j, Friendships f, SimpUserRegistry o, Groups g) {
+    private final Friendships friendships; private final SimpUserRegistry online; private final Groups groups; private final GridFsTemplate files; private final SimpMessagingTemplate out;
+    Api(Users u, Messages m, BCryptPasswordEncoder e, Jwt j, Friendships f, SimpUserRegistry o, Groups g, GridFsTemplate fs, SimpMessagingTemplate o2) {
+        files = fs; out = o2;
         groups = g;
         users = u; messages = m; encoder = e; jwt = j; friendships = f; online = o;
     }
@@ -86,6 +97,42 @@ class Api {
         members.remove(name);
         if (members.isEmpty()) groups.deleteById(id);
         else groups.save(new Group(id, group.name(), members));
+    }
+
+    @PostMapping("/messages/{other}/files")
+    void sendFile(@PathVariable String other, @RequestParam("file") MultipartFile upload, Principal me) throws IOException {
+        List<String> targets;
+        if (other.startsWith("g-")) targets = memberGroup(other, me.getName()).members();
+        else {
+            requireFriend(me.getName(), other);
+            targets = List.of(other, me.getName());
+        }
+        if (upload.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        var name = Optional.ofNullable(upload.getOriginalFilename()).filter(n -> !n.isBlank()).orElse("file");
+        var type = Optional.ofNullable(upload.getContentType()).orElse("application/octet-stream");
+        String fileId;
+        try (var in = upload.getInputStream()) { fileId = files.store(in, name, type).toHexString(); }
+        var saved = messages.save(new Message(null, me.getName(), other, "", Instant.now(),
+            new Attachment(fileId, name, type, upload.getSize())));
+        for (var target : targets) out.convertAndSendToUser(target, "/queue/messages", saved);
+    }
+
+    /** Looked up by message id, so the same access rules as the chat apply. */
+    @GetMapping("/files/{messageId}")
+    ResponseEntity<Resource> download(@PathVariable String messageId, Principal me) {
+        var m = messages.findById(messageId).filter(x -> x.file() != null)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (m.recipient().startsWith("g-")) memberGroup(m.recipient(), me.getName());
+        else if (!me.getName().equals(m.sender()) && !me.getName().equals(m.recipient()))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        else requireFriend(m.sender(), m.recipient());
+        var stored = files.findOne(new Query(Criteria.where("_id").is(new ObjectId(m.file().id()))));
+        if (stored == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        return ResponseEntity.ok()
+            .contentType(MediaType.APPLICATION_OCTET_STREAM)
+            .header(HttpHeaders.CONTENT_DISPOSITION,
+                ContentDisposition.attachment().filename(m.file().name(), StandardCharsets.UTF_8).build().toString())
+            .body(files.getResource(stored));
     }
 
     @GetMapping("/groups")

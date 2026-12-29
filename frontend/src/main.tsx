@@ -5,7 +5,32 @@ import './style.css';
 
 type Session = { username: string; token: string };
 type Group = { id: string; name: string; members: string[] };
-type Msg = { id: string; sender: string; recipient: string; content: string };
+type Msg = { id: string; sender: string; recipient: string; content: string; file?: { name: string; type: string; size: number } | null };
+
+function FileView({ m, token }: { m: Msg; token: string }) {
+  const [url, setUrl] = useState('');
+  const image = /^image\/(png|jpeg|gif|webp)$/.test(m.file!.type);
+  const load = async () => {
+    const r = await fetch(`/api/files/${m.id}`, { headers: { Authorization: `Bearer ${token}` } });
+    return r.ok ? URL.createObjectURL(new Blob([await r.blob()], { type: image ? m.file!.type : 'application/octet-stream' })) : '';
+  };
+  useEffect(() => {
+    if (!image) return;
+    let made = '', gone = false;
+    load().then(u => { if (gone) URL.revokeObjectURL(u); else setUrl(made = u); });
+    return () => { gone = true; URL.revokeObjectURL(made); };
+  }, [m.id]);
+  async function download() {
+    const href = await load();
+    if (!href) return alert('Không tải được file.');
+    Object.assign(document.createElement('a'), { href, download: m.file!.name }).click();
+    setTimeout(() => URL.revokeObjectURL(href), 1000);
+  }
+  return <>
+    {url && <img src={url} alt={m.file!.name} />}
+    <button className="file" onClick={download}>⬇ {m.file!.name} ({Math.ceil(m.file!.size / 1024)} KB)</button>
+  </>;
+}
 
 function Login({ onDone }: { onDone: (s: Session) => void }) {
   const [username, setU] = useState(''), [password, setP] = useState(''), [error, setE] = useState('');
@@ -73,6 +98,17 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
     if (r.ok) loadGroups();
   }
 
+  async function sendFile(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) return alert('File tối đa 10 MB.');
+    const body = new FormData();
+    body.append('file', file);
+    const r = await fetch(`/api/messages/${peer}/files`, { method: 'POST', headers: { Authorization: `Bearer ${me.token}` }, body });
+    if (!r.ok) alert('Không gửi được file.');
+  }
+
   useEffect(() => {
     const c = new Client({
       brokerURL: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`,
@@ -133,8 +169,8 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
             {addable.map(f => <option key={f.username}>{f.username}</option>)}
           </select>}
         </header>
-        <ul>{shown.map(m => <li key={m.id} className={m.sender === me.username ? 'mine' : ''}>{group && m.sender !== me.username && <small><b>{m.sender}</b><br /></small>}{m.content}</li>)}</ul>
-        {peer && <form onSubmit={send}><input value={text} maxLength={2000} onChange={e => setText(e.target.value)} placeholder="Nhập tin nhắn" /><button disabled={!online}>Gửi</button></form>}
+        <ul>{shown.map(m => <li key={m.id} className={m.sender === me.username ? 'mine' : ''}>{group && m.sender !== me.username && <small><b>{m.sender}</b><br /></small>}{m.content}{m.file && <FileView m={m} token={me.token} />}</li>)}</ul>
+        {peer && <form onSubmit={send}><label className="attach" title="Gửi ảnh hoặc file">📎<input type="file" hidden onChange={e => sendFile(e.target)} /></label><input value={text} maxLength={2000} onChange={e => setText(e.target.value)} placeholder="Nhập tin nhắn" /><button disabled={!online}>Gửi</button></form>}
       </main>
     </div>
   );

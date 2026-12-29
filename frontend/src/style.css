@@ -19,3 +19,6 @@ main form input { flex: 1; min-width: 0; }
 aside small { padding: 0 12px; }
 .add input[type=checkbox] { flex: none; }
 .add label { width: 100%; }
+li img { display: block; max-width: 100%; max-height: 260px; border-radius: 8px; }
+li button.file { display: block; background: none; border: 0; padding: 4px 0; color: inherit; text-decoration: underline; text-align: left; }
+.attach { cursor: pointer; align-self: center; font-size: 20px; }

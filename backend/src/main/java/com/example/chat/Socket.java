@@ -64,7 +64,7 @@ class ChatController {
             if (!friendships.areFriends(me.getName(), in.recipient())) return;
             targets = java.util.List.of(in.recipient(), me.getName());
         }
-        var saved = messages.save(new Message(null, me.getName(), in.recipient(), in.content().strip(), Instant.now()));
+        var saved = messages.save(new Message(null, me.getName(), in.recipient(), in.content().strip(), Instant.now(), null));
         for (var name : targets) out.convertAndSendToUser(name, "/queue/messages", saved);
     }
 }
