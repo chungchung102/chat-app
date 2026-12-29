@@ -57,6 +57,17 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
     if (r.ok) { setGroupName(''); setPicked([]); loadGroups(); }
   }
 
+  async function remove(url: string, question: string) {
+    if (!confirm(question)) return;
+    const r = await fetch(url, { method: 'DELETE', headers: { Authorization: `Bearer ${me.token}` } });
+    setNotice(r.ok ? 'Đã xong.' : 'Không thực hiện được.');
+    loadFriends(); loadGroups();
+  }
+
+  useEffect(() => {
+    if (peer && !friends.some(f => f.username === peer) && !groups.some(g => g.id === peer)) setPeer('');
+  }, [friends, groups]);
+
   async function addMember(other: string) {
     const r = await post(`/api/groups/${peer}/members/${other}`);
     if (r.ok) loadGroups();
@@ -96,7 +107,10 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
           <button>Thêm</button>
         </form>
         {notice && <small>{notice}</small>}
-        {requests.map(u => <button key={u} onClick={() => addFriend(u)}>Chấp nhận {u}</button>)}
+        {requests.map(u => <div className="add" key={u}>
+          <button onClick={() => addFriend(u)}>Chấp nhận {u}</button>
+          <button onClick={() => remove(`/api/friends/${u}`, `Từ chối lời mời của ${u}?`)}>Từ chối</button>
+        </div>)}
         {friends.map(f => <button key={f.username} className={f.username === peer ? 'on' : ''} onClick={() => setPeer(f.username)}>{f.username} · {f.online ? 'online' : 'offline'}</button>)}
         {groups.map(g => <button key={g.id} className={g.id === peer ? 'on' : ''} onClick={() => setPeer(g.id)}># {g.name}</button>)}
         {friends.length > 0 && <form className="add" onSubmit={createGroup}>
@@ -108,6 +122,12 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
       <main>
         <header>
           <span>{group ? `# ${group.name} (${group.members.join(', ')})` : peer || 'Chọn một người để bắt đầu nhắn'} {!online && '(đang kết nối…)'}</span>
+          {group && group.members[0] === me.username && group.members.length > 1 && <select value="" onChange={e => remove(`/api/groups/${group.id}/members/${e.target.value}`, `Xoá ${e.target.value} khỏi nhóm?`)}>
+            <option value="" disabled>Xoá thành viên</option>
+            {group.members.slice(1).map(m => <option key={m}>{m}</option>)}
+          </select>}
+          {group && <button onClick={() => remove(`/api/groups/${group.id}/members/${me.username}`, `Rời nhóm ${group.name}?`)}>Rời nhóm</button>}
+          {peer && !group && <button onClick={() => remove(`/api/friends/${peer}`, `Huỷ kết bạn với ${peer}?`)}>Huỷ kết bạn</button>}
           {addable.length > 0 && <select value="" onChange={e => addMember(e.target.value)}>
             <option value="" disabled>Thêm thành viên</option>
             {addable.map(f => <option key={f.username}>{f.username}</option>)}

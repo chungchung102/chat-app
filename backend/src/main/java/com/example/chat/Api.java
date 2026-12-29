@@ -70,6 +70,24 @@ class Api {
         else if (existing.to().equals(me.getName())) friendships.save(new Friendship(id, other, me.getName(), true));
     }
 
+    /** Unfriends, declines a request, or cancels one I sent. */
+    @DeleteMapping("/friends/{other}")
+    void removeFriend(@PathVariable String other, Principal me) {
+        friendships.deleteById(Friendship.key(me.getName(), other));
+    }
+
+    /** Anyone can remove themselves; only the owner (first member) can remove others. */
+    @DeleteMapping("/groups/{id}/members/{name}")
+    void removeMember(@PathVariable String id, @PathVariable String name, Principal me) {
+        var group = memberGroup(id, me.getName());
+        if (!name.equals(me.getName()) && !group.members().get(0).equals(me.getName()))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        var members = new ArrayList<>(group.members());
+        members.remove(name);
+        if (members.isEmpty()) groups.deleteById(id);
+        else groups.save(new Group(id, group.name(), members));
+    }
+
     @GetMapping("/groups")
     List<Group> groups(Principal me) { return groups.findByMembers(me.getName()); }
 
