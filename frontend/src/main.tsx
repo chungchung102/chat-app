@@ -4,6 +4,7 @@ import { Client } from '@stomp/stompjs';
 import './style.css';
 
 type Session = { username: string; token: string };
+type Group = { id: string; name: string; members: string[] };
 type Msg = { id: string; sender: string; recipient: string; content: string };
 
 function Login({ onDone }: { onDone: (s: Session) => void }) {
@@ -26,8 +27,10 @@ function Login({ onDone }: { onDone: (s: Session) => void }) {
 }
 
 function Chat({ me, logout }: { me: Session; logout: () => void }) {
-  const [users, setUsers] = useState<string[]>([]), [peer, setPeer] = useState('');
+  const [friends, setFriends] = useState<{ username: string; online: boolean }[]>([]), [peer, setPeer] = useState('');
+  const [requests, setRequests] = useState<string[]>([]), [name, setName] = useState(''), [notice, setNotice] = useState('');
   const [msgs, setMsgs] = useState<Msg[]>([]), [text, setText] = useState(''), [online, setOnline] = useState(false);
+  const [groups, setGroups] = useState<Group[]>([]), [groupName, setGroupName] = useState(''), [picked, setPicked] = useState<string[]>([]);
   const client = useRef<Client | null>(null);
   const get = async (url: string) => {
     const r = await fetch(url, { headers: { Authorization: `Bearer ${me.token}` } });
@@ -35,6 +38,29 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
     return r.json();
   };
   const merge = (list: Msg[]) => setMsgs(old => [...new Map([...old, ...list].map(m => [m.id, m])).values()].sort((a, b) => a.id.localeCompare(b.id)));
+
+  const loadFriends = () => get('/api/friends').then(d => { setFriends(d.friends ?? []); setRequests(d.requests ?? []); });
+
+  async function addFriend(other: string) {
+    const r = await fetch(`/api/friends/${encodeURIComponent(other)}`, { method: 'POST', headers: { Authorization: `Bearer ${me.token}` } });
+    setNotice(r.ok ? 'Đã xong.' : r.status === 404 ? 'Không tìm thấy người này.' : 'Không gửi được lời mời.');
+    if (r.ok) { setName(''); loadFriends(); }
+  }
+
+  const loadGroups = () => get('/api/groups').then(setGroups);
+  const post = (url: string, body?: object) => fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${me.token}`, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+
+  async function createGroup(e: React.FormEvent) {
+    e.preventDefault();
+    const r = await post('/api/groups', { name: groupName, members: picked });
+    setNotice(r.ok ? 'Đã tạo nhóm.' : 'Cần tên nhóm và ít nhất một người bạn.');
+    if (r.ok) { setGroupName(''); setPicked([]); loadGroups(); }
+  }
+
+  async function addMember(other: string) {
+    const r = await post(`/api/groups/${peer}/members/${other}`);
+    if (r.ok) loadGroups();
+  }
 
   useEffect(() => {
     const c = new Client({
@@ -44,7 +70,7 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
       onWebSocketClose: () => setOnline(false),
     });
     client.current = c; c.activate();
-    const load = () => get('/api/users').then(setUsers);
+    const load = () => { loadFriends(); loadGroups(); };
     load(); const timer = setInterval(load, 5000);
     return () => { clearInterval(timer); c.deactivate(); };
   }, []);
@@ -57,17 +83,37 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
     client.current.publish({ destination: '/app/chat', body: JSON.stringify({ recipient: peer, content: text }) });
     setText('');
   }
-  const shown = msgs.filter(m => m.sender === peer || m.recipient === peer);
+  const group = groups.find(g => g.id === peer);
+  const shown = msgs.filter(m => m.recipient === peer || (!group && m.sender === peer && m.recipient === me.username));
+  const addable = group ? friends.filter(f => !group.members.includes(f.username)) : [];
 
   return (
     <div className="app">
       <aside>
         <header><b>{me.username}</b><button onClick={logout}>Đăng xuất</button></header>
-        {users.map(u => <button key={u} className={u === peer ? 'on' : ''} onClick={() => setPeer(u)}>{u}</button>)}
+        <form className="add" onSubmit={e => { e.preventDefault(); if (name.trim()) addFriend(name.trim()); }}>
+          <input value={name} onChange={e => setName(e.target.value)} placeholder="Thêm bạn theo tên" />
+          <button>Thêm</button>
+        </form>
+        {notice && <small>{notice}</small>}
+        {requests.map(u => <button key={u} onClick={() => addFriend(u)}>Chấp nhận {u}</button>)}
+        {friends.map(f => <button key={f.username} className={f.username === peer ? 'on' : ''} onClick={() => setPeer(f.username)}>{f.username} · {f.online ? 'online' : 'offline'}</button>)}
+        {groups.map(g => <button key={g.id} className={g.id === peer ? 'on' : ''} onClick={() => setPeer(g.id)}># {g.name}</button>)}
+        {friends.length > 0 && <form className="add" onSubmit={createGroup}>
+          <input value={groupName} maxLength={50} onChange={e => setGroupName(e.target.value)} placeholder="Tên nhóm mới" />
+          {friends.map(f => <label key={f.username}><input type="checkbox" checked={picked.includes(f.username)} onChange={e => setPicked(e.target.checked ? [...picked, f.username] : picked.filter(x => x !== f.username))} /> {f.username}</label>)}
+          <button>Tạo nhóm</button>
+        </form>}
       </aside>
       <main>
-        <header>{peer || 'Chọn một người để bắt đầu nhắn'} {!online && '(đang kết nối…)'}</header>
-        <ul>{shown.map(m => <li key={m.id} className={m.sender === me.username ? 'mine' : ''}>{m.content}</li>)}</ul>
+        <header>
+          <span>{group ? `# ${group.name} (${group.members.join(', ')})` : peer || 'Chọn một người để bắt đầu nhắn'} {!online && '(đang kết nối…)'}</span>
+          {addable.length > 0 && <select value="" onChange={e => addMember(e.target.value)}>
+            <option value="" disabled>Thêm thành viên</option>
+            {addable.map(f => <option key={f.username}>{f.username}</option>)}
+          </select>}
+        </header>
+        <ul>{shown.map(m => <li key={m.id} className={m.sender === me.username ? 'mine' : ''}>{group && m.sender !== me.username && <small><b>{m.sender}</b><br /></small>}{m.content}</li>)}</ul>
         {peer && <form onSubmit={send}><input value={text} maxLength={2000} onChange={e => setText(e.target.value)} placeholder="Nhập tin nhắn" /><button disabled={!online}>Gửi</button></form>}
       </main>
     </div>

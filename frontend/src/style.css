@@ -14,3 +14,8 @@ li { align-self: flex-start; max-width: 75%; background: #fff; padding: 8px 12px
 li.mine { align-self: flex-end; background: #0f6b5c; color: #fff; }
 main form { display: flex; gap: 8px; padding: 12px; }
 main form input { flex: 1; min-width: 0; }
+.add { display: flex; gap: 6px; padding: 8px; flex-wrap: wrap; }
+.add input { flex: 1; min-width: 0; }
+aside small { padding: 0 12px; }
+.add input[type=checkbox] { flex: none; }
+.add label { width: 100%; }
