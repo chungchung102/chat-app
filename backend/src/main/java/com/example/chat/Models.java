@@ -5,7 +5,6 @@ import java.util.List;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
 import org.springframework.data.mongodb.repository.MongoRepository;
-import org.springframework.data.mongodb.repository.Query;
 
 @Document("users")
 record User(@Id String username, String passwordHash) {}
@@ -38,9 +37,4 @@ interface Groups extends MongoRepository<Group, String> {
 
 interface Users extends MongoRepository<User, String> {}
 
-interface Messages extends MongoRepository<Message, String> {
-    List<Message> findByRecipient(String recipient, org.springframework.data.domain.Pageable page);
-
-    @Query(value = "{$or: [{sender: ?0, recipient: ?1}, {sender: ?1, recipient: ?0}]}", sort = "{sentAt: -1}")
-    List<Message> latest(String a, String b, org.springframework.data.domain.Pageable page);
-}
+interface Messages extends MongoRepository<Message, String> {}

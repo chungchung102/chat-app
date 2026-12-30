@@ -15,7 +15,6 @@ import org.springframework.http.*;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.web.multipart.MultipartFile;
 import java.util.*;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.messaging.simp.user.SimpUserRegistry;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -211,17 +210,25 @@ class Api {
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
     }
 
+    /** The newest 50 messages, or the 50 before the message id in "before". */
     @GetMapping("/messages/{other}")
-    List<Message> history(@PathVariable String other, Principal me) {
-        List<Message> found;
+    List<Message> history(@PathVariable String other, @RequestParam(required = false) String before, Principal me) {
+        Criteria chat;
         if (other.startsWith("g-")) {
             memberGroup(other, me.getName());
-            found = messages.findByRecipient(other, PageRequest.of(0, 50, Sort.by(Sort.Direction.DESC, "sentAt")));
+            chat = Criteria.where("recipient").is(other);
         } else {
             requireFriend(me.getName(), other);
-            found = messages.latest(me.getName(), other, PageRequest.of(0, 50));
+            chat = new Criteria().orOperator(
+                Criteria.where("sender").is(me.getName()).and("recipient").is(other),
+                Criteria.where("sender").is(other).and("recipient").is(me.getName()));
         }
-        var list = new ArrayList<>(found);
+        var query = new Query(chat).with(Sort.by(Sort.Direction.DESC, "id")).limit(50);
+        if (before != null) {
+            if (!ObjectId.isValid(before)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            query.addCriteria(Criteria.where("id").lt(new ObjectId(before)));
+        }
+        var list = new ArrayList<>(mongo.find(query, Message.class));
         Collections.reverse(list);
         return list;
     }

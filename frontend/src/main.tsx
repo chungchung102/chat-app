@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Client } from '@stomp/stompjs';
 import './style.css';
+import Welcome, { type Session } from './Welcome';
 
-type Session = { username: string; token: string };
 type Group = { id: string; name: string; members: string[] };
-type Msg = { id: string; sender: string; recipient: string; content: string; file?: { name: string; type: string; size: number } | null; replyTo?: string | null; recalled?: boolean; reactions?: Record<string, string> | null };
+type Msg = { id: string; sender: string; recipient: string; content: string; file?: { name: string; type: string; size: number } | null; sentAt: string; replyTo?: string | null; recalled?: boolean; reactions?: Record<string, string> | null };
 
 function FileView({ m, token }: { m: Msg; token: string }) {
   const [url, setUrl] = useState('');
@@ -32,25 +32,6 @@ function FileView({ m, token }: { m: Msg; token: string }) {
   </>;
 }
 
-function Login({ onDone }: { onDone: (s: Session) => void }) {
-  const [username, setU] = useState(''), [password, setP] = useState(''), [error, setE] = useState('');
-  async function go(path: 'login' | 'register') {
-    const res = await fetch(`/api/auth/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
-    if (res.ok) onDone(await res.json());
-    else setE(path === 'login' ? 'Sai tên đăng nhập hoặc mật khẩu.' : 'Không đăng ký được. Tên gồm 3–20 ký tự a–z, 0–9, _ và chưa ai dùng; mật khẩu từ 6 ký tự.');
-  }
-  return (
-    <form className="login" onSubmit={e => { e.preventDefault(); go('login'); }}>
-      <h1>Đăng nhập</h1>
-      <input placeholder="Tên đăng nhập" value={username} onChange={e => setU(e.target.value)} />
-      <input type="password" placeholder="Mật khẩu" value={password} onChange={e => setP(e.target.value)} />
-      <p role="alert">{error}</p>
-      <button>Đăng nhập</button>
-      <button type="button" onClick={() => go('register')}>Đăng ký</button>
-    </form>
-  );
-}
-
 function Chat({ me, logout }: { me: Session; logout: () => void }) {
   const [friends, setFriends] = useState<{ username: string; online: boolean }[]>([]), [peer, setPeer] = useState('');
   const [requests, setRequests] = useState<string[]>([]), [name, setName] = useState(''), [notice, setNotice] = useState('');
@@ -58,6 +39,10 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
   const [groups, setGroups] = useState<Group[]>([]), [groupName, setGroupName] = useState(''), [picked, setPicked] = useState<string[]>([]);
   const [reply, setReply] = useState<Msg | null>(null), [typing, setTyping] = useState<{ chat: string; from: string } | null>(null);
   const typingTimer = useRef(0), lastTyped = useRef(0);
+  const [older, setOlder] = useState<Record<string, string | null>>({}), [loading, setLoading] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
+  const stick = useRef(true), shownPeer = useRef('');
+  const [tab, setTab] = useState<'chats' | 'friends'>('chats'), [query, setQuery] = useState('');
   const client = useRef<Client | null>(null);
   const get = async (url: string) => {
     const r = await fetch(url, { headers: { Authorization: `Bearer ${me.token}` } });
@@ -110,6 +95,20 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
   }
   const preview = (m?: Msg) => !m ? 'Tin nhắn cũ' : m.recalled ? 'Tin nhắn đã thu hồi' : `${m.sender}: ${m.file?.name ?? m.content.slice(0, 60)}`;
 
+  async function loadPage(chat: string, before?: string) {
+    const page: Msg[] = await get(`/api/messages/${chat}${before ? `?before=${before}` : ''}`);
+    const el = list.current;
+    const fromBottom = before && el ? el.scrollHeight - el.scrollTop : 0;
+    merge(page);
+    setOlder(o => ({ ...o, [chat]: page.length === 50 ? page[0].id : null }));
+    if (fromBottom) requestAnimationFrame(() => { el!.scrollTop = el!.scrollHeight - fromBottom; });
+  }
+
+  async function loadOlder() {
+    setLoading(true);
+    try { await loadPage(peer, older[peer]!); } finally { setLoading(false); }
+  }
+
   async function addMember(other: string) {
     const r = await post(`/api/groups/${peer}/members/${other}`);
     if (r.ok) loadGroups();
@@ -146,7 +145,7 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
     return () => { clearInterval(timer); c.deactivate(); };
   }, []);
 
-  useEffect(() => { if (peer && online) get(`/api/messages/${peer}`).then(merge); }, [peer, online]);
+  useEffect(() => { if (peer && online) loadPage(peer); }, [peer, online]);
 
   function send(e: React.FormEvent) {
     e.preventDefault();
@@ -160,29 +159,56 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
   const shown = msgs.filter(m => m.recipient === peer || (!group && m.sender === peer && m.recipient === me.username));
   const addable = group ? friends.filter(f => !group.members.includes(f.username)) : [];
 
+  const toBottom = () => { if (stick.current && list.current) list.current.scrollTop = list.current.scrollHeight; };
+  const last = shown[shown.length - 1];
+  // Follow new messages unless the reader has scrolled up; my own message always scrolls down.
+  useLayoutEffect(() => {
+    if (shownPeer.current !== peer || last?.sender === me.username) stick.current = true;
+    shownPeer.current = peer;
+    toBottom();
+  }, [peer, last?.id]);
+  useLayoutEffect(toBottom, [typing, reply]);
+
   return (
-    <div className="app">
+    <div className={peer ? 'app chatting' : 'app'}>
+      <nav className="rail">
+        <i className="avatar" title={me.username}>{me.username[0].toUpperCase()}</i>
+        <button className={tab === 'chats' ? 'on' : ''} onClick={() => setTab('chats')} title="Tin nhắn" aria-label="Tin nhắn">💬</button>
+        <button className={tab === 'friends' ? 'on' : ''} onClick={() => setTab('friends')} title="Bạn bè" aria-label="Bạn bè">👥{requests.length > 0 && <b>{requests.length}</b>}</button>
+        <button className="out" onClick={logout} title="Đăng xuất" aria-label="Đăng xuất">⏻</button>
+      </nav>
       <aside>
-        <header><b>{me.username}</b><button onClick={logout}>Đăng xuất</button></header>
-        <form className="add" onSubmit={e => { e.preventDefault(); if (name.trim()) addFriend(name.trim()); }}>
-          <input value={name} onChange={e => setName(e.target.value)} placeholder="Thêm bạn theo tên" />
-          <button>Thêm</button>
-        </form>
-        {notice && <small>{notice}</small>}
-        {requests.map(u => <div className="add" key={u}>
-          <button onClick={() => addFriend(u)}>Chấp nhận {u}</button>
-          <button onClick={() => remove(`/api/friends/${u}`, `Từ chối lời mời của ${u}?`)}>Từ chối</button>
-        </div>)}
-        {friends.map(f => <button key={f.username} className={f.username === peer ? 'on' : ''} onClick={() => setPeer(f.username)}>{f.username} · {f.online ? 'online' : 'offline'}</button>)}
-        {groups.map(g => <button key={g.id} className={g.id === peer ? 'on' : ''} onClick={() => setPeer(g.id)}># {g.name}</button>)}
-        {friends.length > 0 && <form className="add" onSubmit={createGroup}>
-          <input value={groupName} maxLength={50} onChange={e => setGroupName(e.target.value)} placeholder="Tên nhóm mới" />
-          {friends.map(f => <label key={f.username}><input type="checkbox" checked={picked.includes(f.username)} onChange={e => setPicked(e.target.checked ? [...picked, f.username] : picked.filter(x => x !== f.username))} /> {f.username}</label>)}
-          <button>Tạo nhóm</button>
-        </form>}
+        <h2>{tab === 'chats' ? 'Tin nhắn' : 'Bạn bè'}</h2>
+        {tab === 'chats' ? <>
+          <input className="search" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Tìm kiếm" />
+          {[...groups.map(g => ({ id: g.id, name: g.name, sub: `${g.members.length} thành viên`, live: false })),
+            ...friends.map(f => ({ id: f.username, name: f.username, sub: f.online ? 'Đang hoạt động' : 'Ngoại tuyến', live: f.online }))]
+            .filter(c => c.name.toLowerCase().includes(query.trim().toLowerCase()))
+            .map(c => <button key={c.id} className={c.id === peer ? 'item on' : 'item'} onClick={() => setPeer(c.id)}>
+              <i className={c.live ? 'avatar live' : 'avatar'}>{c.name[0].toUpperCase()}</i>
+              <span>{c.name}<small>{c.sub}</small></span>
+            </button>)}
+          {friends.length + groups.length === 0 && <p className="empty">Chưa có cuộc trò chuyện. Hãy thêm bạn ở mục 👥.</p>}
+        </> : <>
+          <form className="add" onSubmit={e => { e.preventDefault(); if (name.trim()) addFriend(name.trim()); }}>
+            <input value={name} onChange={e => setName(e.target.value)} placeholder="Thêm bạn theo tên" />
+            <button>Thêm</button>
+          </form>
+          {notice && <p className="empty">{notice}</p>}
+          {requests.map(u => <div className="add" key={u}>
+            <button onClick={() => addFriend(u)}>Chấp nhận {u}</button>
+            <button onClick={() => remove(`/api/friends/${u}`, `Từ chối lời mời của ${u}?`)}>Từ chối</button>
+          </div>)}
+          {friends.length > 0 && <details><summary>+ Tạo nhóm mới</summary><form className="add" onSubmit={createGroup}>
+            <input value={groupName} maxLength={50} onChange={e => setGroupName(e.target.value)} placeholder="Tên nhóm mới" />
+            {friends.map(f => <label key={f.username}><input type="checkbox" checked={picked.includes(f.username)} onChange={e => setPicked(e.target.checked ? [...picked, f.username] : picked.filter(x => x !== f.username))} /> {f.username}</label>)}
+            <button>Tạo nhóm</button>
+          </form></details>}
+        </>}
       </aside>
       <main>
         <header>
+          {peer && <button type="button" className="back" aria-label="Quay lại danh sách" onClick={() => setPeer('')}>←</button>}
           <span>{group ? `# ${group.name} (${group.members.join(', ')})` : peer || 'Chọn một người để bắt đầu nhắn'} {!online && '(đang kết nối…)'}</span>
           {group && group.members[0] === me.username && group.members.length > 1 && <select value="" onChange={e => remove(`/api/groups/${group.id}/members/${e.target.value}`, `Xoá ${e.target.value} khỏi nhóm?`)}>
             <option value="" disabled>Xoá thành viên</option>
@@ -195,13 +221,16 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
             {addable.map(f => <option key={f.username}>{f.username}</option>)}
           </select>}
         </header>
-        <ul>{shown.map(m => <li key={m.id} className={m.sender === me.username ? 'mine' : ''}>
+        <ul ref={list} onLoad={toBottom} onScroll={e => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
+          {older[peer] && <button disabled={loading} onClick={loadOlder}>{loading ? 'Đang tải…' : 'Tải tin cũ hơn'}</button>}
+          {shown.map(m => <li key={m.id} tabIndex={0} className={m.sender === me.username ? 'mine' : ''}>
           {group && m.sender !== me.username && <small><b>{m.sender}</b><br /></small>}
           {m.recalled ? <i>Tin nhắn đã thu hồi</i> : <>
             {m.replyTo && <blockquote>{preview(msgs.find(x => x.id === m.replyTo))}</blockquote>}
             {m.content}
             {m.file && <FileView m={m} token={me.token} />}
             {Object.keys(m.reactions ?? {}).length > 0 && <div title={Object.entries(m.reactions!).map(([u, e]) => `${u} ${e}`).join(', ')}>{Object.values(m.reactions!).join(' ')}</div>}
+            <time>{new Date(m.sentAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</time>
             <div className="acts">
               <button onClick={() => setReply(m)}>Trả lời</button>
               {['👍', '❤️', '😂', '😮', '😢'].map(e => <button key={e} onClick={() => act(`${m.id}/reaction?emoji=${encodeURIComponent(e)}`)}>{e}</button>)}
@@ -220,6 +249,7 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
 function App() {
   const [me, setMe] = useState<Session | null>(() => JSON.parse(sessionStorage.getItem('session') || 'null'));
   const save = (s: Session | null) => { s ? sessionStorage.setItem('session', JSON.stringify(s)) : sessionStorage.removeItem('session'); setMe(s); };
-  return me ? <Chat me={me} logout={() => save(null)} /> : <Login onDone={save} />;
+  return me ? <Chat me={me} logout={() => save(null)} /> : <Welcome onDone={save} />;
 }
+document.documentElement.dataset.theme = localStorage.getItem('theme') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 createRoot(document.getElementById('root')!).render(<App />);
