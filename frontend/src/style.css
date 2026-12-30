@@ -22,3 +22,7 @@ aside small { padding: 0 12px; }
 li img { display: block; max-width: 100%; max-height: 260px; border-radius: 8px; }
 li button.file { display: block; background: none; border: 0; padding: 4px 0; color: inherit; text-decoration: underline; text-align: left; }
 .attach { cursor: pointer; align-self: center; font-size: 20px; }
+blockquote { margin: 0 0 4px; padding-left: 8px; border-left: 3px solid #8ab5ab; opacity: .8; font-size: 13px; }
+.acts { display: flex; flex-wrap: wrap; gap: 2px; opacity: .65; }
+.acts button { background: none; border: 0; color: inherit; padding: 2px 4px; font-size: 12px; }
+.note { padding: 2px 16px; }

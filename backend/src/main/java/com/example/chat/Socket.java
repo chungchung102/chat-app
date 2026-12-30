@@ -35,8 +35,8 @@ class Socket implements WebSocketMessageBrokerConfigurer {
                 if (cmd == StompCommand.CONNECT) {
                     String token = a.getFirstNativeHeader("token");
                     a.setUser(new UsernamePasswordAuthenticationToken(jwt.username(token), null, java.util.List.of()));
-                } else if (cmd == StompCommand.SUBSCRIBE && !"/user/queue/messages".equals(dest)
-                        || cmd == StompCommand.SEND && !"/app/chat".equals(dest)) {
+                } else if (cmd == StompCommand.SUBSCRIBE && !"/user/queue/messages".equals(dest) && !"/user/queue/typing".equals(dest)
+                        || cmd == StompCommand.SEND && !"/app/chat".equals(dest) && !"/app/typing".equals(dest)) {
                     throw new IllegalArgumentException("Destination not allowed");
                 }
                 return m;
@@ -45,7 +45,8 @@ class Socket implements WebSocketMessageBrokerConfigurer {
     }
 }
 
-record Outgoing(String recipient, String content) {}
+record Outgoing(String recipient, String content, String replyTo) {}
+record Typing(String from, String recipient) {}
 
 @Controller
 class ChatController {
@@ -55,16 +56,32 @@ class ChatController {
     @MessageMapping("/chat")
     void send(Outgoing in, Principal me) {
         if (in.content() == null || in.content().isBlank() || in.content().length() > 2000 || in.recipient() == null) return;
-        java.util.List<String> targets;
-        if (in.recipient().startsWith("g-")) {
-            var group = groups.findById(in.recipient()).orElse(null);
-            if (group == null || !group.members().contains(me.getName())) return;
-            targets = group.members();
-        } else {
-            if (!friendships.areFriends(me.getName(), in.recipient())) return;
-            targets = java.util.List.of(in.recipient(), me.getName());
-        }
-        var saved = messages.save(new Message(null, me.getName(), in.recipient(), in.content().strip(), Instant.now(), null));
+        var targets = targets(in.recipient(), me.getName());
+        if (targets == null) return;
+        if (in.replyTo() != null && messages.findById(in.replyTo())
+                .filter(q -> sameChat(q, me.getName(), in.recipient())).isEmpty()) return;
+        var saved = messages.save(new Message(null, me.getName(), in.recipient(), in.content().strip(), Instant.now(), null, in.replyTo(), false, null));
         for (var name : targets) out.convertAndSendToUser(name, "/queue/messages", saved);
+    }
+
+    @MessageMapping("/typing")
+    void typing(Outgoing in, Principal me) {
+        if (in.recipient() == null) return;
+        var targets = targets(in.recipient(), me.getName());
+        if (targets == null) return;
+        for (var name : targets)
+            if (!name.equals(me.getName())) out.convertAndSendToUser(name, "/queue/typing", new Typing(me.getName(), in.recipient()));
+    }
+
+    private java.util.List<String> targets(String recipient, String me) {
+        if (recipient.startsWith("g-"))
+            return groups.findById(recipient).filter(g -> g.members().contains(me)).map(Group::members).orElse(null);
+        return friendships.areFriends(me, recipient) ? java.util.List.of(recipient, me) : null;
+    }
+
+    private boolean sameChat(Message m, String me, String recipient) {
+        if (recipient.startsWith("g-")) return m.recipient().equals(recipient);
+        return m.sender().equals(me) && m.recipient().equals(recipient)
+            || m.sender().equals(recipient) && m.recipient().equals(me);
     }
 }

@@ -5,7 +5,7 @@ import './style.css';
 
 type Session = { username: string; token: string };
 type Group = { id: string; name: string; members: string[] };
-type Msg = { id: string; sender: string; recipient: string; content: string; file?: { name: string; type: string; size: number } | null };
+type Msg = { id: string; sender: string; recipient: string; content: string; file?: { name: string; type: string; size: number } | null; replyTo?: string | null; recalled?: boolean; reactions?: Record<string, string> | null };
 
 function FileView({ m, token }: { m: Msg; token: string }) {
   const [url, setUrl] = useState('');
@@ -56,6 +56,8 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
   const [requests, setRequests] = useState<string[]>([]), [name, setName] = useState(''), [notice, setNotice] = useState('');
   const [msgs, setMsgs] = useState<Msg[]>([]), [text, setText] = useState(''), [online, setOnline] = useState(false);
   const [groups, setGroups] = useState<Group[]>([]), [groupName, setGroupName] = useState(''), [picked, setPicked] = useState<string[]>([]);
+  const [reply, setReply] = useState<Msg | null>(null), [typing, setTyping] = useState<{ chat: string; from: string } | null>(null);
+  const typingTimer = useRef(0), lastTyped = useRef(0);
   const client = useRef<Client | null>(null);
   const get = async (url: string) => {
     const r = await fetch(url, { headers: { Authorization: `Bearer ${me.token}` } });
@@ -93,6 +95,21 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
     if (peer && !friends.some(f => f.username === peer) && !groups.some(g => g.id === peer)) setPeer('');
   }, [friends, groups]);
 
+  useEffect(() => { setReply(null); lastTyped.current = 0; }, [peer]);
+
+  function type(value: string) {
+    setText(value);
+    if (!value || !client.current?.connected || Date.now() - lastTyped.current < 2000) return;
+    lastTyped.current = Date.now();
+    client.current.publish({ destination: '/app/typing', body: JSON.stringify({ recipient: peer }) });
+  }
+
+  async function act(path: string) {
+    const r = await post(`/api/messages/${path}`);
+    if (!r.ok) alert('Không thực hiện được.');
+  }
+  const preview = (m?: Msg) => !m ? 'Tin nhắn cũ' : m.recalled ? 'Tin nhắn đã thu hồi' : `${m.sender}: ${m.file?.name ?? m.content.slice(0, 60)}`;
+
   async function addMember(other: string) {
     const r = await post(`/api/groups/${peer}/members/${other}`);
     if (r.ok) loadGroups();
@@ -113,7 +130,14 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
     const c = new Client({
       brokerURL: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`,
       connectHeaders: { token: me.token },
-      onConnect: () => { setOnline(true); c.subscribe('/user/queue/messages', f => merge([JSON.parse(f.body)])); },
+      onConnect: () => { setOnline(true); c.subscribe('/user/queue/messages', f => { const m: Msg = JSON.parse(f.body); merge([m]); setTyping(t => t?.from === m.sender ? null : t); });
+        c.subscribe('/user/queue/typing', f => {
+          const t = JSON.parse(f.body);
+          setTyping({ from: t.from, chat: t.recipient.startsWith('g-') ? t.recipient : t.from });
+          clearTimeout(typingTimer.current);
+          typingTimer.current = window.setTimeout(() => setTyping(null), 3000);
+        });
+      },
       onWebSocketClose: () => setOnline(false),
     });
     client.current = c; c.activate();
@@ -127,8 +151,10 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
   function send(e: React.FormEvent) {
     e.preventDefault();
     if (!text.trim() || !client.current?.connected) return;
-    client.current.publish({ destination: '/app/chat', body: JSON.stringify({ recipient: peer, content: text }) });
+    client.current.publish({ destination: '/app/chat', body: JSON.stringify({ recipient: peer, content: text, replyTo: reply?.id }) });
     setText('');
+    setReply(null);
+    lastTyped.current = 0;
   }
   const group = groups.find(g => g.id === peer);
   const shown = msgs.filter(m => m.recipient === peer || (!group && m.sender === peer && m.recipient === me.username));
@@ -169,8 +195,23 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
             {addable.map(f => <option key={f.username}>{f.username}</option>)}
           </select>}
         </header>
-        <ul>{shown.map(m => <li key={m.id} className={m.sender === me.username ? 'mine' : ''}>{group && m.sender !== me.username && <small><b>{m.sender}</b><br /></small>}{m.content}{m.file && <FileView m={m} token={me.token} />}</li>)}</ul>
-        {peer && <form onSubmit={send}><label className="attach" title="Gửi ảnh hoặc file">📎<input type="file" hidden onChange={e => sendFile(e.target)} /></label><input value={text} maxLength={2000} onChange={e => setText(e.target.value)} placeholder="Nhập tin nhắn" /><button disabled={!online}>Gửi</button></form>}
+        <ul>{shown.map(m => <li key={m.id} className={m.sender === me.username ? 'mine' : ''}>
+          {group && m.sender !== me.username && <small><b>{m.sender}</b><br /></small>}
+          {m.recalled ? <i>Tin nhắn đã thu hồi</i> : <>
+            {m.replyTo && <blockquote>{preview(msgs.find(x => x.id === m.replyTo))}</blockquote>}
+            {m.content}
+            {m.file && <FileView m={m} token={me.token} />}
+            {Object.keys(m.reactions ?? {}).length > 0 && <div title={Object.entries(m.reactions!).map(([u, e]) => `${u} ${e}`).join(', ')}>{Object.values(m.reactions!).join(' ')}</div>}
+            <div className="acts">
+              <button onClick={() => setReply(m)}>Trả lời</button>
+              {['👍', '❤️', '😂', '😮', '😢'].map(e => <button key={e} onClick={() => act(`${m.id}/reaction?emoji=${encodeURIComponent(e)}`)}>{e}</button>)}
+              {m.sender === me.username && <button onClick={() => confirm('Thu hồi tin nhắn này?') && act(`${m.id}/recall`)}>Thu hồi</button>}
+            </div>
+          </>}
+        </li>)}</ul>
+        {typing?.chat === peer && <small className="note">{typing.from} đang nhập…</small>}
+        {reply && <small className="note">Trả lời {preview(msgs.find(x => x.id === reply.id))} <button type="button" onClick={() => setReply(null)}>✕</button></small>}
+        {peer && <form onSubmit={send}><label className="attach" title="Gửi ảnh hoặc file">📎<input type="file" hidden onChange={e => sendFile(e.target)} /></label><input value={text} maxLength={2000} onChange={e => type(e.target.value)} placeholder="Nhập tin nhắn" /><button disabled={!online}>Gửi</button></form>}
       </main>
     </div>
   );

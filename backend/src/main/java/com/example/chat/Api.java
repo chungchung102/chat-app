@@ -8,6 +8,8 @@ import org.bson.types.ObjectId;
 import org.springframework.core.io.Resource;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.data.mongodb.gridfs.GridFsTemplate;
 import org.springframework.http.*;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -30,9 +32,9 @@ record Contacts(List<Friend> friends, List<String> requests) {}
 class Api {
     private final Users users; private final Messages messages;
     private final BCryptPasswordEncoder encoder; private final Jwt jwt;
-    private final Friendships friendships; private final SimpUserRegistry online; private final Groups groups; private final GridFsTemplate files; private final SimpMessagingTemplate out;
-    Api(Users u, Messages m, BCryptPasswordEncoder e, Jwt j, Friendships f, SimpUserRegistry o, Groups g, GridFsTemplate fs, SimpMessagingTemplate o2) {
-        files = fs; out = o2;
+    private final Friendships friendships; private final SimpUserRegistry online; private final Groups groups; private final GridFsTemplate files; private final SimpMessagingTemplate out; private final MongoTemplate mongo;
+    Api(Users u, Messages m, BCryptPasswordEncoder e, Jwt j, Friendships f, SimpUserRegistry o, Groups g, GridFsTemplate fs, SimpMessagingTemplate o2, MongoTemplate mt) {
+        files = fs; out = o2; mongo = mt;
         groups = g;
         users = u; messages = m; encoder = e; jwt = j; friendships = f; online = o;
     }
@@ -113,7 +115,7 @@ class Api {
         String fileId;
         try (var in = upload.getInputStream()) { fileId = files.store(in, name, type).toHexString(); }
         var saved = messages.save(new Message(null, me.getName(), other, "", Instant.now(),
-            new Attachment(fileId, name, type, upload.getSize())));
+            new Attachment(fileId, name, type, upload.getSize()), null, false, null));
         for (var target : targets) out.convertAndSendToUser(target, "/queue/messages", saved);
     }
 
@@ -133,6 +135,44 @@ class Api {
             .header(HttpHeaders.CONTENT_DISPOSITION,
                 ContentDisposition.attachment().filename(m.file().name(), StandardCharsets.UTF_8).build().toString())
             .body(files.getResource(stored));
+    }
+
+    @PostMapping("/messages/{id}/recall")
+    void recall(@PathVariable String id, Principal me) {
+        var m = message(id);
+        var targets = audience(m, me.getName());
+        if (!m.sender().equals(me.getName())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        change(id, new Update().set("recalled", true).set("content", "").unset("file").unset("reactions"), targets);
+        if (m.file() != null) files.delete(new Query(Criteria.where("_id").is(new ObjectId(m.file().id()))));
+    }
+
+    /** Sending the same emoji again removes it. */
+    @PostMapping("/messages/{id}/reaction")
+    void react(@PathVariable String id, @RequestParam String emoji, Principal me) {
+        if (!List.of("👍", "❤️", "😂", "😮", "😢").contains(emoji)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        var m = message(id);
+        var targets = audience(m, me.getName());
+        var field = "reactions." + me.getName();
+        var same = m.reactions() != null && emoji.equals(m.reactions().get(me.getName()));
+        change(id, same ? new Update().unset(field) : new Update().set(field, emoji), targets);
+    }
+
+    private Message message(String id) {
+        return messages.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    private List<String> audience(Message m, String me) {
+        if (m.recipient().startsWith("g-")) return memberGroup(m.recipient(), me).members();
+        if (!me.equals(m.sender()) && !me.equals(m.recipient())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        requireFriend(m.sender(), m.recipient());
+        return List.of(m.sender(), m.recipient());
+    }
+
+    /** Atomic update that never touches a recalled message. */
+    private void change(String id, Update update, List<String> targets) {
+        mongo.updateFirst(new Query(Criteria.where("_id").is(id).and("recalled").ne(true)), update, Message.class);
+        var fresh = message(id);
+        for (var target : targets) out.convertAndSendToUser(target, "/queue/messages", fresh);
     }
 
     @GetMapping("/groups")

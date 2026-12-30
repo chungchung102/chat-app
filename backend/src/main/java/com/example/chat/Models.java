@@ -11,7 +11,8 @@ import org.springframework.data.mongodb.repository.Query;
 record User(@Id String username, String passwordHash) {}
 
 @Document("messages")
-record Message(@Id String id, String sender, String recipient, String content, Instant sentAt, Attachment file) {}
+record Message(@Id String id, String sender, String recipient, String content, Instant sentAt, Attachment file,
+    String replyTo, Boolean recalled, java.util.Map<String, String> reactions) {}
 
 record Attachment(String id, String name, String type, long size) {}
 
