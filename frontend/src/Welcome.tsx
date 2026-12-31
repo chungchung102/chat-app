@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import './welcome.css';
 
 export type Session = { username: string; token: string };
-type View = 'home' | 'login' | 'register';
+type View = 'home' | 'login' | 'register' | 'forgot';
 const BRAND = 'ChatNow'; // đổi tên ứng dụng ở đây
 
 const FEATURES = [
@@ -52,6 +52,37 @@ function GoogleButton({ onDone, onError }: { onDone: (s: Session) => void; onErr
   return <div ref={box} style={{ alignSelf: 'center' }} />;
 }
 
+function ForgotForm({ onBack }: { onBack: () => void }) {
+  const [email, setEmail] = useState(''), [code, setCode] = useState(''), [password, setP] = useState('');
+  const [step, setStep] = useState<'email' | 'code' | 'done'>('email');
+  const [error, setE] = useState(''), [busy, setBusy] = useState(false);
+  async function send(path: 'forgot' | 'reset') {
+    setBusy(true); setE('');
+    try {
+      const res = await fetch(`/api/auth/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, code, password }) });
+      if (res.ok) return setStep(path === 'forgot' ? 'code' : 'done');
+      setE(res.status === 503 ? 'Máy chủ chưa cấu hình gửi email.' : path === 'forgot' ? 'Email không hợp lệ.' : 'Mã sai hoặc hết hạn, hoặc mật khẩu không đủ 6–64 ký tự.');
+    } catch {
+      setE('Không kết nối được máy chủ.');
+    } finally { setBusy(false); }
+  }
+  return (
+    <form className="card" onSubmit={e => { e.preventDefault(); if (step === 'done') onBack(); else send(step === 'email' ? 'forgot' : 'reset'); }}>
+      {step === 'email' && <label>EMAIL<input autoFocus required type="email" autoComplete="email" placeholder="ten@example.com" value={email} onChange={e => setEmail(e.target.value)} /></label>}
+      {step === 'code' && <>
+        <p>Nếu email đã đăng ký, mã 8 số sẽ được gửi đến hộp thư (xem cả thư rác).</p>
+        <label>MÃ XÁC NHẬN<input autoFocus required inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={code} onChange={e => setCode(e.target.value)} /></label>
+        <label>MẬT KHẨU MỚI<input required type="password" autoComplete="new-password" minLength={6} maxLength={64} value={password} onChange={e => setP(e.target.value)} /></label>
+      </>}
+      {step === 'done' && <p>Đã đổi mật khẩu.</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="primary" disabled={busy}>{step === 'email' ? 'Gửi mã' : step === 'code' ? 'Đổi mật khẩu' : 'Đăng nhập'}</button>
+      {step === 'code' && <p className="switch"><button type="button" className="link" disabled={busy} onClick={() => { setCode(''); setE(''); setStep('email'); }}>Gửi lại mã (sau 1 phút)</button></p>}
+      {step !== 'done' && <p className="switch"><button type="button" className="link" onClick={onBack}>Quay lại đăng nhập</button></p>}
+    </form>
+  );
+}
+
 export default function Welcome({ onDone }: { onDone: (s: Session) => void }) {
   const [view, setView] = useState<View>('home');
   const [username, setU] = useState(''), [password, setP] = useState(''), [show, setShow] = useState(false);
@@ -72,6 +103,16 @@ export default function Welcome({ onDone }: { onDone: (s: Session) => void }) {
     } finally { setBusy(false); }
   }
 
+  if (view === 'forgot') return (
+    <div className="welcome auth">
+      <div className="corner"><ThemeButton /></div>
+      <button type="button" className="logo" onClick={() => open('home')} aria-label="Về trang chủ">{BRAND[0]}</button>
+      <h1>Quên mật khẩu</h1>
+      <p className="sub">Nhận mã đặt lại qua email.</p>
+      <ForgotForm onBack={() => open('login')} />
+    </div>
+  );
+
   if (view !== 'home') return (
     <div className="welcome auth">
       <div className="corner"><ThemeButton /></div>
@@ -87,6 +128,7 @@ export default function Welcome({ onDone }: { onDone: (s: Session) => void }) {
             <button type="button" className="ghost" onClick={() => setShow(!show)}>{show ? 'Ẩn' : 'Hiện'}</button>
           </span>
         </label>
+        {!register && <button type="button" className="link" onClick={() => open('forgot')}>Quên mật khẩu?</button>}
         {error && <p className="error" role="alert">{error}</p>}
         <button className="primary" disabled={busy}>{register ? 'Đăng ký' : 'Đăng nhập'}</button>
         <GoogleButton onDone={onDone} onError={setE} />

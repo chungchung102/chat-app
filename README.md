@@ -11,3 +11,5 @@ Thử: đăng ký 2 tài khoản ở 2 trình duyệt (một cái dùng cửa s�
 Khi đưa lên mạng: đặt biến JWT_SECRET (từ 32 ký tự) và dùng HTTPS.
 
 Đăng nhập Google (tuỳ chọn): trong Google Auth Platform tạo client loại "Web application", thêm Authorized JavaScript origins `http://localhost` và `http://localhost:3000` (không cần redirect URI), rồi đặt biến `GOOGLE_CLIENT_ID` trước khi chạy backend.
+
+Quên mật khẩu: bật xác minh 2 bước cho Gmail, tạo App Password, rồi đặt `MAIL_USERNAME` (địa chỉ Gmail) và `MAIL_PASSWORD` (App Password, viết liền) trước khi chạy backend. Không ghi mật khẩu này vào code.
