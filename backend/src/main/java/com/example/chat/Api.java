@@ -32,8 +32,9 @@ record Contacts(List<Friend> friends, List<String> requests, List<String> sent) 
 class Api {
     private final Users users; private final Messages messages;
     private final BCryptPasswordEncoder encoder; private final Jwt jwt;
-    private final Friendships friendships; private final SimpUserRegistry online; private final Google google; private final Groups groups; private final GridFsTemplate files; private final SimpMessagingTemplate out; private final MongoTemplate mongo;
-    Api(Users u, Messages m, BCryptPasswordEncoder e, Jwt j, Friendships f, SimpUserRegistry o, Groups g, GridFsTemplate fs, SimpMessagingTemplate o2, MongoTemplate mt, Google gg) {
+    private final Friendships friendships; private final SimpUserRegistry online; private final Google google; private final Push push; private final Groups groups; private final GridFsTemplate files; private final SimpMessagingTemplate out; private final MongoTemplate mongo;
+    Api(Users u, Messages m, BCryptPasswordEncoder e, Jwt j, Friendships f, SimpUserRegistry o, Groups g, GridFsTemplate fs, SimpMessagingTemplate o2, MongoTemplate mt, Google gg, Push p) {
+        push = p;
         google = gg;
         files = fs; out = o2; mongo = mt;
         groups = g;
@@ -152,6 +153,7 @@ class Api {
         var saved = messages.save(new Message(null, me.getName(), other, "", Instant.now(),
             new Attachment(fileId, name, type, upload.getSize()), null, false, null));
         for (var target : targets) out.convertAndSendToUser(target, "/queue/messages", saved);
+        push.send(targets, me.getName(), 86400);
     }
 
     /** Looked up by message id, so the same access rules as the chat apply. */

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Client } from '@stomp/stompjs';
 import './style.css';
 import { useVideoCall } from './call';
+import { unsubscribe, usePush } from './push';
 import Welcome, { ThemeButton, type Session } from './Welcome';
 
 type Group = { id: string; name: string; members: string[] };
@@ -47,6 +48,7 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
   const [tab, setTab] = useState<'chats' | 'friends' | 'profile'>('chats'), [query, setQuery] = useState('');
   const client = useRef<Client | null>(null);
   const video = useVideoCall(me.username, client);
+  const push = usePush(me.token);
   const get = async (url: string) => {
     const r = await fetch(url, { headers: { Authorization: `Bearer ${me.token}` } });
     if (!r.ok) { logout(); return []; }
@@ -271,6 +273,7 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
       </main> : <main className="page">
         <h3>Thông tin của bạn</h3>
         {card('me', me.username, `${friends.length} bạn bè · ${groups.length} nhóm`)}
+        {push.supported && <div><button onClick={push.toggle}>{push.on ? 'Tắt thông báo' : 'Bật thông báo'}</button></div>}
       </main>}
       {video.view}
     </div>
@@ -280,7 +283,7 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
 function App() {
   const [me, setMe] = useState<Session | null>(() => JSON.parse(sessionStorage.getItem('session') || 'null'));
   const save = (s: Session | null) => { s ? sessionStorage.setItem('session', JSON.stringify(s)) : sessionStorage.removeItem('session'); setMe(s); };
-  return me ? <Chat me={me} logout={() => save(null)} /> : <Welcome onDone={save} />;
+  return me ? <Chat me={me} logout={() => { unsubscribe().catch(() => {}); save(null); }} /> : <Welcome onDone={save} />;
 }
 document.documentElement.dataset.theme = localStorage.getItem('theme') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 createRoot(document.getElementById('root')!).render(<App />);

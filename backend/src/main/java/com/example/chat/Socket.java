@@ -52,7 +52,8 @@ record Signal(String from, String to, String type, String callId, String sdp) {}
 @Controller
 class ChatController {
     private final Messages messages; private final Friendships friendships; private final Groups groups; private final SimpMessagingTemplate out;
-    ChatController(Messages m, Friendships f, Groups g, SimpMessagingTemplate o) { messages = m; friendships = f; groups = g; out = o; }
+    private final Push push;
+    ChatController(Messages m, Friendships f, Groups g, SimpMessagingTemplate o, Push p) { push = p; messages = m; friendships = f; groups = g; out = o; }
 
     @MessageMapping("/chat")
     void send(Outgoing in, Principal me) {
@@ -63,6 +64,7 @@ class ChatController {
                 .filter(q -> sameChat(q, me.getName(), in.recipient())).isEmpty()) return;
         var saved = messages.save(new Message(null, me.getName(), in.recipient(), in.content().strip(), Instant.now(), null, in.replyTo(), false, null));
         for (var name : targets) out.convertAndSendToUser(name, "/queue/messages", saved);
+        push.send(targets, me.getName(), 86400);
     }
 
     @MessageMapping("/typing")
@@ -83,6 +85,7 @@ class ChatController {
         var signal = new Signal(me.getName(), in.to(), in.type(), in.callId(), in.sdp());
         out.convertAndSendToUser(in.to(), "/queue/call", signal);
         out.convertAndSendToUser(me.getName(), "/queue/call", signal);
+        if (in.type().equals("offer")) push.send(java.util.List.of(in.to()), me.getName(), 30);
     }
 
     private java.util.List<String> targets(String recipient, String me) {
