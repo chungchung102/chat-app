@@ -7,7 +7,7 @@ import org.springframework.data.mongodb.core.mapping.Document;
 import org.springframework.data.mongodb.repository.MongoRepository;
 
 @Document("users")
-record User(@Id String username, String passwordHash) {}
+record User(@Id String username, String passwordHash, String email, String googleId) {}
 
 @Document("messages")
 record Message(@Id String id, String sender, String recipient, String content, Instant sentAt, Attachment file,
@@ -35,6 +35,10 @@ interface Groups extends MongoRepository<Group, String> {
     List<Group> findByMembers(String username);
 }
 
-interface Users extends MongoRepository<User, String> {}
+interface Users extends MongoRepository<User, String> {
+    java.util.Optional<User> findByEmail(String email);
+    boolean existsByEmail(String email);
+    java.util.Optional<User> findFirstByGoogleId(String googleId);
+}
 
 interface Messages extends MongoRepository<Message, String> {}

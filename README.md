@@ -9,3 +9,5 @@ Cần: JDK 17, Maven, Node.js 20+, Docker (hoặc MongoDB cài sẵn).
 Thử: đăng ký 2 tài khoản ở 2 trình duyệt (một cái dùng cửa sổ ẩn danh) rồi nhắn cho nhau.
 
 Khi đưa lên mạng: đặt biến JWT_SECRET (từ 32 ký tự) và dùng HTTPS.
+
+Đăng nhập Google (tuỳ chọn): trong Google Auth Platform tạo client loại "Web application", thêm Authorized JavaScript origins `http://localhost` và `http://localhost:3000` (không cần redirect URI), rồi đặt biến `GOOGLE_CLIENT_ID` trước khi chạy backend.

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import './welcome.css';
 
 export type Session = { username: string; token: string };
@@ -12,7 +12,7 @@ const FEATURES = [
   ['🔒', 'Bạn chủ động', 'Chỉ bạn bè mới nhắn được cho bạn.'],
 ];
 
-function ThemeButton() {
+export function ThemeButton() {
   const toggle = () => {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = next;
@@ -21,9 +21,41 @@ function ThemeButton() {
   return <button type="button" className="ghost theme" onClick={toggle} aria-label="Đổi giao diện sáng tối">🌓</button>;
 }
 
+function GoogleButton({ onDone, onError }: { onDone: (s: Session) => void; onError: (message: string) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let gone = false;
+    const signIn = async ({ credential }: { credential: string }) => {
+      onError('');
+      try {
+        const res = await fetch('/api/auth/google', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ credential }) });
+        if (res.ok) return onDone(await res.json());
+        onError(res.status === 409 ? 'Email này đã có tài khoản. Hãy đăng nhập bằng mật khẩu.' : 'Không đăng nhập được bằng Google.');
+      } catch {
+        onError('Không kết nối được máy chủ.');
+      }
+    };
+    fetch('/api/auth/google').then(r => r.json()).then(({ clientId }) => {
+      if (gone || !clientId) return;
+      const render = () => {
+        const id = (window as any).google?.accounts.id;
+        if (gone || !id || !box.current) return;
+        id.initialize({ client_id: clientId, callback: signIn });
+        id.renderButton(box.current, { theme: document.documentElement.dataset.theme === 'dark' ? 'filled_black' : 'outline', width: 260, text: 'continue_with', locale: 'vi' });
+      };
+      if ((window as any).google) return render();
+      const script = Object.assign(document.createElement('script'), { src: 'https://accounts.google.com/gsi/client', async: true, onload: render });
+      document.head.append(script);
+    }).catch(() => {});
+    return () => { gone = true; };
+  }, []);
+  return <div ref={box} style={{ alignSelf: 'center' }} />;
+}
+
 export default function Welcome({ onDone }: { onDone: (s: Session) => void }) {
   const [view, setView] = useState<View>('home');
   const [username, setU] = useState(''), [password, setP] = useState(''), [show, setShow] = useState(false);
+  const [email, setEmail] = useState('');
   const [error, setE] = useState(''), [busy, setBusy] = useState(false);
   const open = (v: View) => { setE(''); setView(v); };
   const register = view === 'register';
@@ -32,9 +64,9 @@ export default function Welcome({ onDone }: { onDone: (s: Session) => void }) {
     e.preventDefault();
     setBusy(true); setE('');
     try {
-      const res = await fetch(`/api/auth/${view}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
+      const res = await fetch(`/api/auth/${view}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password, email }) });
       if (res.ok) return onDone(await res.json());
-      setE(register ? 'Không đăng ký được. Tên gồm 3–20 ký tự a–z, 0–9, _ và chưa ai dùng; mật khẩu từ 6 ký tự.' : 'Sai tên đăng nhập hoặc mật khẩu.');
+      setE(register ? 'Không đăng ký được. Tên gồm 3–20 ký tự a–z, 0–9, _ và chưa ai dùng; email hợp lệ, chưa đăng ký; mật khẩu từ 6 ký tự.' : 'Sai thông tin đăng nhập.');
     } catch {
       setE('Không kết nối được máy chủ.');
     } finally { setBusy(false); }
@@ -47,7 +79,8 @@ export default function Welcome({ onDone }: { onDone: (s: Session) => void }) {
       <h1>{register ? 'Tạo tài khoản' : 'Chào bạn quay lại!'}</h1>
       <p className="sub">{register ? 'Chỉ mất một phút.' : 'Đăng nhập để tiếp tục trò chuyện.'}</p>
       <form className="card" onSubmit={submit}>
-        <label>TÊN ĐĂNG NHẬP<input autoFocus autoComplete="username" placeholder="ten_cua_ban" value={username} onChange={e => setU(e.target.value)} /></label>
+        {register && <label>EMAIL<input type="email" autoComplete="email" placeholder="ten@example.com" value={email} onChange={e => setEmail(e.target.value)} /></label>}
+        <label>{register ? 'TÊN ĐĂNG NHẬP' : 'EMAIL HOẶC TÊN ĐĂNG NHẬP'}<input autoFocus autoComplete="username" placeholder="ten_cua_ban" value={username} onChange={e => setU(e.target.value)} /></label>
         <label>MẬT KHẨU
           <span className="pass">
             <input type={show ? 'text' : 'password'} autoComplete={register ? 'new-password' : 'current-password'} placeholder="••••••••" value={password} onChange={e => setP(e.target.value)} />
@@ -56,6 +89,7 @@ export default function Welcome({ onDone }: { onDone: (s: Session) => void }) {
         </label>
         {error && <p className="error" role="alert">{error}</p>}
         <button className="primary" disabled={busy}>{register ? 'Đăng ký' : 'Đăng nhập'}</button>
+        <GoogleButton onDone={onDone} onError={setE} />
         <p className="switch">{register ? 'Đã có tài khoản?' : 'Chưa có tài khoản?'} <button type="button" className="link" onClick={() => open(register ? 'login' : 'register')}>{register ? 'Đăng nhập' : 'Đăng ký ngay'}</button></p>
       </form>
     </div>

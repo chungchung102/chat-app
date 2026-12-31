@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Client } from '@stomp/stompjs';
 import './style.css';
-import Welcome, { type Session } from './Welcome';
+import Welcome, { ThemeButton, type Session } from './Welcome';
 
 type Group = { id: string; name: string; members: string[] };
 type Msg = { id: string; sender: string; recipient: string; content: string; file?: { name: string; type: string; size: number } | null; sentAt: string; replyTo?: string | null; recalled?: boolean; reactions?: Record<string, string> | null };
@@ -42,7 +42,8 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
   const [older, setOlder] = useState<Record<string, string | null>>({}), [loading, setLoading] = useState(false);
   const list = useRef<HTMLUListElement>(null);
   const stick = useRef(true), shownPeer = useRef('');
-  const [tab, setTab] = useState<'chats' | 'friends'>('chats'), [query, setQuery] = useState('');
+  const [sent, setSent] = useState<string[]>([]), [section, setSection] = useState('friends');
+  const [tab, setTab] = useState<'chats' | 'friends' | 'profile'>('chats'), [query, setQuery] = useState('');
   const client = useRef<Client | null>(null);
   const get = async (url: string) => {
     const r = await fetch(url, { headers: { Authorization: `Bearer ${me.token}` } });
@@ -51,7 +52,7 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
   };
   const merge = (list: Msg[]) => setMsgs(old => [...new Map([...old, ...list].map(m => [m.id, m])).values()].sort((a, b) => a.id.localeCompare(b.id)));
 
-  const loadFriends = () => get('/api/friends').then(d => { setFriends(d.friends ?? []); setRequests(d.requests ?? []); });
+  const loadFriends = () => get('/api/friends').then(d => { setFriends(d.friends ?? []); setRequests(d.requests ?? []); setSent(d.sent ?? []); });
 
   async function addFriend(other: string) {
     const r = await fetch(`/api/friends/${encodeURIComponent(other)}`, { method: 'POST', headers: { Authorization: `Bearer ${me.token}` } });
@@ -166,47 +167,51 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
     if (shownPeer.current !== peer || last?.sender === me.username) stick.current = true;
     shownPeer.current = peer;
     toBottom();
-  }, [peer, last?.id]);
+  }, [peer, last?.id, tab]);
   useLayoutEffect(toBottom, [typing, reply]);
 
+  const sections: [string, string, string][] = [['friends', 'Bạn bè', 'Danh sách kết nối'], ['groups', 'Nhóm', 'Những nhóm đang tham gia'], ['requests', 'Lời mời', 'Đang chờ bạn xử lý'], ['sent', 'Đã gửi', 'Đang chờ phản hồi'], ['explore', 'Khám phá', 'Tìm thêm bạn mới']];
+  const talk = (id: string) => { setPeer(id); setTab('chats'); };
+  const contacts = (s: string) => { setSection(s); setNotice(''); setTab('friends'); };
+  const card = (key: string, title: string, sub: string, actions?: React.ReactNode) =>
+    <div className="row" key={key}><i className="avatar">{title[0].toUpperCase()}</i><span>{title}<small>{sub}</small></span>{actions}</div>;
+  const rows = section === 'friends' ? friends.map(f => card(f.username, f.username, f.online ? 'Đang hoạt động' : 'Ngoại tuyến', <button onClick={() => talk(f.username)}>Nhắn tin</button>))
+    : section === 'groups' ? groups.map(g => card(g.id, g.name, `${g.members.length} thành viên`, <button onClick={() => talk(g.id)}>Mở</button>))
+    : section === 'requests' ? requests.map(u => card(u, u, 'Muốn kết bạn', <><button onClick={() => addFriend(u)}>Chấp nhận</button><button className="soft" onClick={() => remove(`/api/friends/${u}`, `Từ chối lời mời của ${u}?`)}>Từ chối</button></>))
+    : section === 'sent' ? sent.map(u => card(u, u, 'Chờ phản hồi', <button className="soft" onClick={() => remove(`/api/friends/${u}`, `Thu hồi lời mời gửi ${u}?`)}>Thu hồi</button>))
+    : [];
+  const items = [...groups.map(g => ({ id: g.id, name: g.name, sub: `${g.members.length} thành viên`, live: false })),
+    ...friends.map(f => ({ id: f.username, name: f.username, sub: f.online ? 'Đang hoạt động' : 'Ngoại tuyến', live: f.online }))]
+    .filter(c => c.name.toLowerCase().includes(query.trim().toLowerCase()));
+
   return (
-    <div className={peer ? 'app chatting' : 'app'}>
+    <div className={tab !== 'chats' ? 'app contacts' : peer ? 'app chatting' : 'app'}>
       <nav className="rail">
-        <i className="avatar" title={me.username}>{me.username[0].toUpperCase()}</i>
-        <button className={tab === 'chats' ? 'on' : ''} onClick={() => setTab('chats')} title="Tin nhắn" aria-label="Tin nhắn">💬</button>
-        <button className={tab === 'friends' ? 'on' : ''} onClick={() => setTab('friends')} title="Bạn bè" aria-label="Bạn bè">👥{requests.length > 0 && <b>{requests.length}</b>}</button>
-        <button className="out" onClick={logout} title="Đăng xuất" aria-label="Đăng xuất">⏻</button>
+        {([['chats', 'Tin nhắn', 'M4 5h16v11H9l-5 4z'], ['friends', 'Bạn bè', 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M2 21c0-8 14-8 14 0M17 4a4 4 0 0 1 0 7M18 15c3 0 4 3 4 6'], ['profile', 'Hồ sơ', 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M12 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6M6 19c1-5 11-5 12 0']] as const).map(([id, label, path]) =>
+          <button key={id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)} title={label} aria-label={label}>
+            <svg viewBox="0 0 24 24"><path d={path} /></svg>{id === 'friends' && requests.length > 0 && <b>{requests.length}</b>}
+          </button>)}
+        <div className="bottom">
+          <ThemeButton />
+          <button onClick={logout} title="Đăng xuất" aria-label="Đăng xuất"><svg viewBox="0 0 24 24"><path d="M10 3H4v18h6M15 8l5 4-5 4M20 12H9" /></svg></button>
+        </div>
       </nav>
       <aside>
-        <h2>{tab === 'chats' ? 'Tin nhắn' : 'Bạn bè'}</h2>
         {tab === 'chats' ? <>
-          <input className="search" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Tìm kiếm" />
-          {[...groups.map(g => ({ id: g.id, name: g.name, sub: `${g.members.length} thành viên`, live: false })),
-            ...friends.map(f => ({ id: f.username, name: f.username, sub: f.online ? 'Đang hoạt động' : 'Ngoại tuyến', live: f.online }))]
-            .filter(c => c.name.toLowerCase().includes(query.trim().toLowerCase()))
-            .map(c => <button key={c.id} className={c.id === peer ? 'item on' : 'item'} onClick={() => setPeer(c.id)}>
-              <i className={c.live ? 'avatar live' : 'avatar'}>{c.name[0].toUpperCase()}</i>
-              <span>{c.name}<small>{c.sub}</small></span>
-            </button>)}
-          {friends.length + groups.length === 0 && <p className="empty">Chưa có cuộc trò chuyện. Hãy thêm bạn ở mục 👥.</p>}
-        </> : <>
-          <form className="add" onSubmit={e => { e.preventDefault(); if (name.trim()) addFriend(name.trim()); }}>
-            <input value={name} onChange={e => setName(e.target.value)} placeholder="Thêm bạn theo tên" />
-            <button>Thêm</button>
-          </form>
-          {notice && <p className="empty">{notice}</p>}
-          {requests.map(u => <div className="add" key={u}>
-            <button onClick={() => addFriend(u)}>Chấp nhận {u}</button>
-            <button onClick={() => remove(`/api/friends/${u}`, `Từ chối lời mời của ${u}?`)}>Từ chối</button>
-          </div>)}
-          {friends.length > 0 && <details><summary>+ Tạo nhóm mới</summary><form className="add" onSubmit={createGroup}>
-            <input value={groupName} maxLength={50} onChange={e => setGroupName(e.target.value)} placeholder="Tên nhóm mới" />
-            {friends.map(f => <label key={f.username}><input type="checkbox" checked={picked.includes(f.username)} onChange={e => setPicked(e.target.checked ? [...picked, f.username] : picked.filter(x => x !== f.username))} /> {f.username}</label>)}
-            <button>Tạo nhóm</button>
-          </form></details>}
-        </>}
+          <div className="top"><h2>Tin nhắn</h2><button className="soft" title="Tạo nhóm mới" aria-label="Tạo nhóm mới" onClick={() => contacts('groups')}>+</button></div>
+          <input className="search" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Tìm người, nhóm…" />
+          <small className="label">TRÒ CHUYỆN</small>
+          {items.map(c => <button key={c.id} className={c.id === peer ? 'item on' : 'item'} onClick={() => setPeer(c.id)}>
+            <i className={c.live ? 'avatar live' : 'avatar'}>{c.name[0].toUpperCase()}</i><span>{c.name}<small>{c.sub}</small></span>
+          </button>)}
+          {items.length === 0 && <p className="empty">Chưa có cuộc trò chuyện nào.</p>}
+        </> : tab === 'friends' ? <>
+          <div className="top"><h2>Kết nối</h2></div>
+          {sections.map(([id, label, hint]) => <button key={id} className={section === id ? 'item on' : 'item'} onClick={() => contacts(id)}><span>{label}<small>{hint}</small></span></button>)}
+        </> : <div className="top"><h2>Hồ sơ</h2></div>}
+        <div className="me"><i className="avatar live">{me.username[0].toUpperCase()}</i><span>{me.username}<small>{online ? 'Đang hoạt động' : 'Đang kết nối…'}</small></span></div>
       </aside>
-      <main>
+      {tab === 'chats' ? (peer ? <main>
         <header>
           {peer && <button type="button" className="back" aria-label="Quay lại danh sách" onClick={() => setPeer('')}>←</button>}
           <span>{group ? `# ${group.name} (${group.members.join(', ')})` : peer || 'Chọn một người để bắt đầu nhắn'} {!online && '(đang kết nối…)'}</span>
@@ -241,7 +246,28 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
         {typing?.chat === peer && <small className="note">{typing.from} đang nhập…</small>}
         {reply && <small className="note">Trả lời {preview(msgs.find(x => x.id === reply.id))} <button type="button" onClick={() => setReply(null)}>✕</button></small>}
         {peer && <form onSubmit={send}><label className="attach" title="Gửi ảnh hoặc file">📎<input type="file" hidden onChange={e => sendFile(e.target)} /></label><input value={text} maxLength={2000} onChange={e => type(e.target.value)} placeholder="Nhập tin nhắn" /><button disabled={!online}>Gửi</button></form>}
-      </main>
+      </main> : <main className="blank">
+        <i>💬</i><h3>Chưa chọn đoạn hội thoại</h3>
+        <p>Chọn một cuộc trò chuyện ở bên trái, hoặc vào mục Bạn bè để bắt đầu.</p>
+        <div><button onClick={() => contacts('friends')}>Bạn bè</button> <button className="soft" onClick={() => contacts('groups')}>+ Tạo nhóm mới</button></div>
+      </main>) : tab === 'friends' ? <main className="page">
+        <h3>{sections.find(x => x[0] === section)![1]}</h3>
+        {notice && <p className="empty">{notice}</p>}
+        {section === 'explore' && <form className="add" onSubmit={e => { e.preventDefault(); if (name.trim()) addFriend(name.trim()); }}>
+          <input value={name} onChange={e => setName(e.target.value)} placeholder="Nhập tên đăng nhập của bạn bè" />
+          <button>Gửi lời mời</button>
+        </form>}
+        {section === 'groups' && friends.length > 0 && <details><summary>+ Tạo nhóm mới</summary><form className="add" onSubmit={createGroup}>
+          <input value={groupName} maxLength={50} onChange={e => setGroupName(e.target.value)} placeholder="Tên nhóm mới" />
+          {friends.map(f => <label key={f.username}><input type="checkbox" checked={picked.includes(f.username)} onChange={e => setPicked(e.target.checked ? [...picked, f.username] : picked.filter(x => x !== f.username))} /> {f.username}</label>)}
+          <button>Tạo nhóm</button>
+        </form></details>}
+        {rows}
+        {section !== 'explore' && rows.length === 0 && <p className="blankbox">Chưa có gì ở đây.</p>}
+      </main> : <main className="page">
+        <h3>Thông tin của bạn</h3>
+        {card('me', me.username, `${friends.length} bạn bè · ${groups.length} nhóm`)}
+      </main>}
     </div>
   );
 }

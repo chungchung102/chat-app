@@ -21,18 +21,20 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
-record Credentials(String username, String password) {}
+record Credentials(String username, String password, String email) {}
+record GoogleLogin(String credential) {}
 record Friend(String username, boolean online) {}
 record NewGroup(String name, List<String> members) {}
-record Contacts(List<Friend> friends, List<String> requests) {}
+record Contacts(List<Friend> friends, List<String> requests, List<String> sent) {}
 
 @RestController
 @RequestMapping("/api")
 class Api {
     private final Users users; private final Messages messages;
     private final BCryptPasswordEncoder encoder; private final Jwt jwt;
-    private final Friendships friendships; private final SimpUserRegistry online; private final Groups groups; private final GridFsTemplate files; private final SimpMessagingTemplate out; private final MongoTemplate mongo;
-    Api(Users u, Messages m, BCryptPasswordEncoder e, Jwt j, Friendships f, SimpUserRegistry o, Groups g, GridFsTemplate fs, SimpMessagingTemplate o2, MongoTemplate mt) {
+    private final Friendships friendships; private final SimpUserRegistry online; private final Google google; private final Groups groups; private final GridFsTemplate files; private final SimpMessagingTemplate out; private final MongoTemplate mongo;
+    Api(Users u, Messages m, BCryptPasswordEncoder e, Jwt j, Friendships f, SimpUserRegistry o, Groups g, GridFsTemplate fs, SimpMessagingTemplate o2, MongoTemplate mt, Google gg) {
+        google = gg;
         files = fs; out = o2; mongo = mt;
         groups = g;
         users = u; messages = m; encoder = e; jwt = j; friendships = f; online = o;
@@ -43,7 +45,10 @@ class Api {
         if (c.username() == null || !c.username().matches("[a-z0-9_]{3,20}")
                 || c.password() == null || c.password().length() < 6 || c.password().length() > 64)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        try { users.insert(new User(c.username(), encoder.encode(c.password()))); }
+        var email = c.email() == null ? "" : c.email().strip().toLowerCase();
+        if (email.length() > 100 || !email.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        if (users.existsByEmail(email)) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        try { users.insert(new User(c.username(), encoder.encode(c.password()), email, null)); }
         catch (org.springframework.dao.DuplicateKeyException e) { throw new ResponseStatusException(HttpStatus.CONFLICT); }
         return token(c.username());
     }
@@ -51,10 +56,39 @@ class Api {
     @PostMapping("/auth/login")
     Map<String, String> login(@RequestBody Credentials c) {
         if (c.username() == null || c.password() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        var user = users.findById(c.username())
+        var id = c.username().strip();
+        var user = (id.contains("@") ? users.findByEmail(id.toLowerCase()) : users.findById(id))
             .filter(u -> encoder.matches(c.password(), u.passwordHash()))
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
         return token(user.username());
+    }
+
+    @GetMapping("/auth/google")
+    Map<String, String> googleConfig() { return Map.of("clientId", google.clientId); }
+
+    /** Signs in with Google, creating the account on first use. */
+    @PostMapping("/auth/google")
+    Map<String, String> googleLogin(@RequestBody GoogleLogin in) {
+        if (google.clientId.isBlank() || in.credential() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        GoogleAccount account;
+        try { account = google.verify(in.credential()); }
+        catch (Exception e) { throw new ResponseStatusException(HttpStatus.UNAUTHORIZED); }
+        var known = users.findFirstByGoogleId(account.id());
+        if (known.isPresent()) return token(known.get().username());
+        // Registration does not verify email, so never link to an existing account automatically.
+        if (users.existsByEmail(account.email())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        var base = account.email().split("@")[0].replaceAll("[^a-z0-9_]", "");
+        base = base.length() < 3 ? "user" : base.substring(0, Math.min(base.length(), 15));
+        var name = base;
+        for (int i = 0; i < 5; i++) {
+            try {
+                users.insert(new User(name, null, account.email(), account.id()));
+                return token(name);
+            } catch (org.springframework.dao.DuplicateKeyException e) {
+                name = base + "_" + java.util.concurrent.ThreadLocalRandom.current().nextInt(1000, 10000);
+            }
+        }
+        throw new ResponseStatusException(HttpStatus.CONFLICT);
     }
 
     private Map<String, String> token(String name) { return Map.of("username", name, "token", jwt.create(name)); }
@@ -63,12 +97,14 @@ class Api {
     Contacts friends(Principal me) {
         var friends = new ArrayList<Friend>();
         var requests = new ArrayList<String>();
+        var sent = new ArrayList<String>();
         for (var f : friendships.findByFromOrTo(me.getName(), me.getName())) {
             var other = f.from().equals(me.getName()) ? f.to() : f.from();
             if (f.accepted()) friends.add(new Friend(other, online.getUser(other) != null));
             else if (f.to().equals(me.getName())) requests.add(other);
+            else sent.add(other);
         }
-        return new Contacts(friends, requests);
+        return new Contacts(friends, requests, sent);
     }
 
     /** Sends a request, or accepts the one the other person already sent. */

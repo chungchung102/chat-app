@@ -15,6 +15,10 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.jwt.JwtClaimValidator;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.stereotype.Component;
@@ -30,6 +34,29 @@ class Jwt {
     }
     String username(String token) {
         return Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload().getSubject();
+    }
+}
+
+record GoogleAccount(String id, String email) {}
+
+/** Checks ID tokens from Google Sign-In: signature, expiry, issuer, audience and verified email. */
+@Component
+class Google {
+    final String clientId;
+    private final NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri("https://www.googleapis.com/oauth2/v3/certs").build();
+    Google(@Value("${app.google-client-id}") String clientId) {
+        this.clientId = clientId;
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(JwtValidators.createDefault(),
+            new JwtClaimValidator<Object>("iss", i -> List.of("https://accounts.google.com", "accounts.google.com").contains(String.valueOf(i))),
+            new JwtClaimValidator<List<String>>("aud", a -> a != null && a.contains(clientId))));
+    }
+    /** Throws if the token is not acceptable. */
+    GoogleAccount verify(String token) {
+        var claims = decoder.decode(token);
+        String email = claims.getClaimAsString("email");
+        if (claims.getSubject() == null || email == null || !Boolean.TRUE.equals(claims.getClaimAsBoolean("email_verified")))
+            throw new IllegalArgumentException("unverified Google account");
+        return new GoogleAccount(claims.getSubject(), email.toLowerCase());
     }
 }
 
