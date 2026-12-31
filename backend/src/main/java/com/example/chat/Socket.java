@@ -35,8 +35,8 @@ class Socket implements WebSocketMessageBrokerConfigurer {
                 if (cmd == StompCommand.CONNECT) {
                     String token = a.getFirstNativeHeader("token");
                     a.setUser(new UsernamePasswordAuthenticationToken(jwt.username(token), null, java.util.List.of()));
-                } else if (cmd == StompCommand.SUBSCRIBE && !"/user/queue/messages".equals(dest) && !"/user/queue/typing".equals(dest)
-                        || cmd == StompCommand.SEND && !"/app/chat".equals(dest) && !"/app/typing".equals(dest)) {
+                } else if (cmd == StompCommand.SUBSCRIBE && !"/user/queue/messages".equals(dest) && !"/user/queue/typing".equals(dest) && !"/user/queue/call".equals(dest)
+                        || cmd == StompCommand.SEND && !"/app/chat".equals(dest) && !"/app/typing".equals(dest) && !"/app/call".equals(dest)) {
                     throw new IllegalArgumentException("Destination not allowed");
                 }
                 return m;
@@ -47,6 +47,7 @@ class Socket implements WebSocketMessageBrokerConfigurer {
 
 record Outgoing(String recipient, String content, String replyTo) {}
 record Typing(String from, String recipient) {}
+record Signal(String from, String to, String type, String callId, String sdp) {}
 
 @Controller
 class ChatController {
@@ -71,6 +72,17 @@ class ChatController {
         if (targets == null) return;
         for (var name : targets)
             if (!name.equals(me.getName())) out.convertAndSendToUser(name, "/queue/typing", new Typing(me.getName(), in.recipient()));
+    }
+
+    /** Relays WebRTC call setup between friends. My own tabs get a copy so they can stop ringing. */
+    @MessageMapping("/call")
+    void call(Signal in, Principal me) {
+        if (in.to() == null || in.to().equals(me.getName()) || in.callId() == null || in.callId().length() > 64
+                || in.type() == null || !java.util.List.of("offer", "answer", "end").contains(in.type())
+                || in.sdp() != null && in.sdp().length() > 30000 || !friendships.areFriends(me.getName(), in.to())) return;
+        var signal = new Signal(me.getName(), in.to(), in.type(), in.callId(), in.sdp());
+        out.convertAndSendToUser(in.to(), "/queue/call", signal);
+        out.convertAndSendToUser(me.getName(), "/queue/call", signal);
     }
 
     private java.util.List<String> targets(String recipient, String me) {

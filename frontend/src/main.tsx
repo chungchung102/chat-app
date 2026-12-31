@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Client } from '@stomp/stompjs';
 import './style.css';
+import { useVideoCall } from './call';
 import Welcome, { ThemeButton, type Session } from './Welcome';
 
 type Group = { id: string; name: string; members: string[] };
@@ -45,6 +46,7 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
   const [sent, setSent] = useState<string[]>([]), [section, setSection] = useState('friends');
   const [tab, setTab] = useState<'chats' | 'friends' | 'profile'>('chats'), [query, setQuery] = useState('');
   const client = useRef<Client | null>(null);
+  const video = useVideoCall(me.username, client);
   const get = async (url: string) => {
     const r = await fetch(url, { headers: { Authorization: `Bearer ${me.token}` } });
     if (!r.ok) { logout(); return []; }
@@ -137,6 +139,7 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
           clearTimeout(typingTimer.current);
           typingTimer.current = window.setTimeout(() => setTyping(null), 3000);
         });
+        c.subscribe('/user/queue/call', f => video.receive(JSON.parse(f.body)));
       },
       onWebSocketClose: () => setOnline(false),
     });
@@ -220,6 +223,7 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
             {group.members.slice(1).map(m => <option key={m}>{m}</option>)}
           </select>}
           {group && <button onClick={() => remove(`/api/groups/${group.id}/members/${me.username}`, `Rời nhóm ${group.name}?`)}>Rời nhóm</button>}
+          {peer && !group && <button disabled={!online} onClick={() => video.start(peer)}>📹 Gọi video</button>}
           {peer && !group && <button onClick={() => remove(`/api/friends/${peer}`, `Huỷ kết bạn với ${peer}?`)}>Huỷ kết bạn</button>}
           {addable.length > 0 && <select value="" onChange={e => addMember(e.target.value)}>
             <option value="" disabled>Thêm thành viên</option>
@@ -268,6 +272,7 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
         <h3>Thông tin của bạn</h3>
         {card('me', me.username, `${friends.length} bạn bè · ${groups.length} nhóm`)}
       </main>}
+      {video.view}
     </div>
   );
 }
