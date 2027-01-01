@@ -4,6 +4,7 @@ import { Client } from '@stomp/stompjs';
 import './style.css';
 import { useVideoCall } from './call';
 import { unsubscribe, usePush } from './push';
+import { useAssistant } from './assistant';
 import Welcome, { ThemeButton, type Session } from './Welcome';
 
 type Group = { id: string; name: string; members: string[] };
@@ -45,10 +46,11 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
   const list = useRef<HTMLUListElement>(null);
   const stick = useRef(true), shownPeer = useRef('');
   const [sent, setSent] = useState<string[]>([]), [section, setSection] = useState('friends');
-  const [tab, setTab] = useState<'chats' | 'friends' | 'profile'>('chats'), [query, setQuery] = useState('');
+  const [tab, setTab] = useState<'chats' | 'friends' | 'ai' | 'profile'>('chats'), [query, setQuery] = useState('');
   const client = useRef<Client | null>(null);
   const video = useVideoCall(me.username, client);
   const push = usePush(me.token);
+  const assistant = useAssistant(me.token);
   const get = async (url: string) => {
     const r = await fetch(url, { headers: { Authorization: `Bearer ${me.token}` } });
     if (!r.ok) { logout(); return []; }
@@ -192,7 +194,7 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
   return (
     <div className={tab !== 'chats' ? 'app contacts' : peer ? 'app chatting' : 'app'}>
       <nav className="rail">
-        {([['chats', 'Tin nhắn', 'M4 5h16v11H9l-5 4z'], ['friends', 'Bạn bè', 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M2 21c0-8 14-8 14 0M17 4a4 4 0 0 1 0 7M18 15c3 0 4 3 4 6'], ['profile', 'Hồ sơ', 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M12 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6M6 19c1-5 11-5 12 0']] as const).map(([id, label, path]) =>
+        {([['chats', 'Tin nhắn', 'M4 5h16v11H9l-5 4z'], ['friends', 'Bạn bè', 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M2 21c0-8 14-8 14 0M17 4a4 4 0 0 1 0 7M18 15c3 0 4 3 4 6'], ['ai', 'Trợ lý AI', 'M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z'], ['profile', 'Hồ sơ', 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M12 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6M6 19c1-5 11-5 12 0']] as const).map(([id, label, path]) =>
           <button key={id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)} title={label} aria-label={label}>
             <svg viewBox="0 0 24 24"><path d={path} /></svg>{id === 'friends' && requests.length > 0 && <b>{requests.length}</b>}
           </button>)}
@@ -213,7 +215,7 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
         </> : tab === 'friends' ? <>
           <div className="top"><h2>Kết nối</h2></div>
           {sections.map(([id, label, hint]) => <button key={id} className={section === id ? 'item on' : 'item'} onClick={() => contacts(id)}><span>{label}<small>{hint}</small></span></button>)}
-        </> : <div className="top"><h2>Hồ sơ</h2></div>}
+        </> : <div className="top"><h2>{tab === 'ai' ? 'Trợ lý AI' : 'Hồ sơ'}</h2></div>}
         <div className="me"><i className="avatar live">{me.username[0].toUpperCase()}</i><span>{me.username}<small>{online ? 'Đang hoạt động' : 'Đang kết nối…'}</small></span></div>
       </aside>
       {tab === 'chats' ? (peer ? <main>
@@ -270,7 +272,7 @@ function Chat({ me, logout }: { me: Session; logout: () => void }) {
         </form></details>}
         {rows}
         {section !== 'explore' && rows.length === 0 && <p className="blankbox">Chưa có gì ở đây.</p>}
-      </main> : <main className="page">
+      </main> : tab === 'ai' ? assistant.view : <main className="page">
         <h3>Thông tin của bạn</h3>
         {card('me', me.username, `${friends.length} bạn bè · ${groups.length} nhóm`)}
         {push.supported && <div><button onClick={push.toggle}>{push.on ? 'Tắt thông báo' : 'Bật thông báo'}</button></div>}

@@ -17,3 +17,5 @@ Quên mật khẩu: bật xác minh 2 bước cho Gmail, tạo App Password, r�
 Gọi video (1-1, giữa bạn bè): camera/micro chỉ chạy trên `localhost` hoặc HTTPS. Hiện chỉ dùng STUN; một số mạng cần thêm máy chủ TURN.
 
 Thông báo đẩy: vào Hồ sơ, bấm "Bật thông báo". Chỉ chạy trên `localhost` hoặc HTTPS; khi đưa lên mạng đặt `PUSH_SUBJECT=mailto:email_cua_ban`.
+
+Trợ lý AI: tạo API key tại Google AI Studio, đặt `GEMINI_API_KEY` trước khi chạy backend (đổi model bằng `GEMINI_MODEL`). Không ghi key vào code.
