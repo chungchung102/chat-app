@@ -58,10 +58,21 @@ class Api {
     Map<String, String> login(@RequestBody Credentials c) {
         if (c.username() == null || c.password() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         var id = c.username().strip();
+        limitLogin(id.toLowerCase());
         var user = (id.contains("@") ? users.findByEmail(id.toLowerCase()) : users.findById(id))
             .filter(u -> encoder.matches(c.password(), u.passwordHash()))
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
         return token(user.username());
+    }
+
+    private final Map<String, long[]> logins = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Slows password guessing: 10 attempts per account each minute. */
+    private void limitLogin(String id) {
+        long minute = System.currentTimeMillis() / 60_000;
+        logins.values().removeIf(v -> v[0] != minute);
+        var count = logins.compute(id, (k, v) -> v == null || v[0] != minute ? new long[] {minute, 1} : new long[] {minute, v[1] + 1});
+        if (count[1] > 10) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
     }
 
     @GetMapping("/auth/google")

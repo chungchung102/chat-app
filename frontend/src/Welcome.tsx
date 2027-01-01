@@ -97,7 +97,7 @@ export default function Welcome({ onDone }: { onDone: (s: Session) => void }) {
     try {
       const res = await fetch(`/api/auth/${view}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password, email }) });
       if (res.ok) return onDone(await res.json());
-      setE(register ? 'Không đăng ký được. Tên gồm 3–20 ký tự a–z, 0–9, _ và chưa ai dùng; email hợp lệ, chưa đăng ký; mật khẩu từ 6 ký tự.' : 'Sai thông tin đăng nhập.');
+      setE(res.status === 429 ? 'Thử quá nhiều lần, đợi 1 phút.' : register ? 'Không đăng ký được. Tên gồm 3–20 ký tự a–z, 0–9, _ và chưa ai dùng; email hợp lệ, chưa đăng ký; mật khẩu từ 6 ký tự.' : 'Sai thông tin đăng nhập.');
     } catch {
       setE('Không kết nối được máy chủ.');
     } finally { setBusy(false); }

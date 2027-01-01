@@ -27,7 +27,12 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Component
 class Jwt {
     private final SecretKey key;
-    Jwt(@Value("${app.jwt-secret}") String secret) { key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8)); }
+    /** Without JWT_SECRET a random key is used, so sessions end when the server restarts. */
+    Jwt(@Value("${app.jwt-secret}") String secret) {
+        var bytes = secret.getBytes(StandardCharsets.UTF_8);
+        if (secret.isBlank()) new java.security.SecureRandom().nextBytes(bytes = new byte[32]);
+        key = Keys.hmacShaKeyFor(bytes);
+    }
     String create(String username) {
         return Jwts.builder().subject(username)
             .expiration(new Date(System.currentTimeMillis() + 86_400_000)).signWith(key).compact();
@@ -81,6 +86,7 @@ class Security {
         return http.csrf(c -> c.disable())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(a -> a.requestMatchers("/api/auth/**", "/ws", "/error").permitAll()
+                .requestMatchers("/", "/index.html", "/assets/**", "/sw.js", "/favicon.ico").permitAll()
                 .anyRequest().authenticated())
             .addFilterBefore(filter, UsernamePasswordAuthenticationFilter.class)
             .build();

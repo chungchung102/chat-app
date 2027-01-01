@@ -17,10 +17,11 @@ import org.springframework.web.socket.config.annotation.*;
 @EnableWebSocketMessageBroker
 class Socket implements WebSocketMessageBrokerConfigurer {
     private final Jwt jwt;
-    Socket(Jwt jwt) { this.jwt = jwt; }
+    private final String origin;
+    Socket(Jwt jwt, @org.springframework.beans.factory.annotation.Value("${app.origin}") String origin) { this.jwt = jwt; this.origin = origin; }
 
     public void registerStompEndpoints(StompEndpointRegistry r) {
-        r.addEndpoint("/ws").setAllowedOrigins("http://localhost:3000");
+        r.addEndpoint("/ws").setAllowedOrigins(origin);
     }
     public void configureMessageBroker(MessageBrokerRegistry r) {
         r.enableSimpleBroker("/queue");
