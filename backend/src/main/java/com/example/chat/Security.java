@@ -86,7 +86,7 @@ class Security {
         return http.csrf(c -> c.disable())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(a -> a.requestMatchers("/api/auth/**", "/ws", "/error").permitAll()
-                .requestMatchers("/", "/index.html", "/assets/**", "/sw.js", "/favicon.ico").permitAll()
+                .requestMatchers("/", "/index.html", "/assets/**", "/sw.js", "/favicon.ico", "/favicon.svg", "/icon-192.png").permitAll()
                 .anyRequest().authenticated())
             .addFilterBefore(filter, UsernamePasswordAuthenticationFilter.class)
             .build();

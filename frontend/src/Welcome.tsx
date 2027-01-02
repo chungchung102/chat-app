@@ -106,7 +106,7 @@ export default function Welcome({ onDone }: { onDone: (s: Session) => void }) {
   if (view === 'forgot') return (
     <div className="welcome auth">
       <div className="corner"><ThemeButton /></div>
-      <button type="button" className="logo" onClick={() => open('home')} aria-label="Về trang chủ">{BRAND[0]}</button>
+      <button type="button" className="logo" onClick={() => open('home')} aria-label="Về trang chủ"><img src="/favicon.svg" alt="" /></button>
       <h1>Quên mật khẩu</h1>
       <p className="sub">Nhận mã đặt lại qua email.</p>
       <ForgotForm onBack={() => open('login')} />
@@ -116,7 +116,7 @@ export default function Welcome({ onDone }: { onDone: (s: Session) => void }) {
   if (view !== 'home') return (
     <div className="welcome auth">
       <div className="corner"><ThemeButton /></div>
-      <button type="button" className="logo" onClick={() => open('home')} aria-label="Về trang chủ">{BRAND[0]}</button>
+      <button type="button" className="logo" onClick={() => open('home')} aria-label="Về trang chủ"><img src="/favicon.svg" alt="" /></button>
       <h1>{register ? 'Tạo tài khoản' : 'Chào bạn quay lại!'}</h1>
       <p className="sub">{register ? 'Chỉ mất một phút.' : 'Đăng nhập để tiếp tục trò chuyện.'}</p>
       <form className="card" onSubmit={submit}>
@@ -140,7 +140,7 @@ export default function Welcome({ onDone }: { onDone: (s: Session) => void }) {
   return (
     <div className="welcome home">
       <nav>
-        <b className="brand"><i>{BRAND[0]}</i>{BRAND}</b>
+        <b className="brand"><i><img src="/favicon.svg" alt="" /></i>{BRAND}</b>
         <span><ThemeButton /><button className="ghost" onClick={() => open('login')}>Đăng nhập</button><button onClick={() => open('register')}>Bắt đầu</button></span>
       </nav>
       <section className="hero">
