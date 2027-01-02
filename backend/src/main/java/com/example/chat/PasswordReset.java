@@ -3,7 +3,6 @@ package com.example.chat;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import org.slf4j.LoggerFactory;
@@ -20,7 +19,6 @@ import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 
 @Document("password_resets")
@@ -36,14 +34,16 @@ class PasswordReset {
     private final Users users; private final MongoTemplate mongo; private final BCryptPasswordEncoder encoder;
     private final JavaMailSender mail; private final String from; private final boolean configured;
     private final SecureRandom random = new SecureRandom();
-    private final String brevoKey;
+    private final String scriptUrl, scriptSecret;
+    private final com.fasterxml.jackson.databind.ObjectMapper json;
 
     PasswordReset(Users u, MongoTemplate mt, BCryptPasswordEncoder e, JavaMailSender m,
             @Value("${spring.mail.username}") String from, @Value("${spring.mail.password}") String secret,
-            @Value("${app.brevo-key}") String brevo) {
-        brevoKey = brevo;
+            @Value("${app.mail-script-url}") String url, @Value("${app.mail-script-secret}") String key,
+            com.fasterxml.jackson.databind.ObjectMapper mapper) {
+        scriptUrl = url; scriptSecret = key; json = mapper;
         users = u; mongo = mt; encoder = e; mail = m; this.from = from;
-        configured = !from.isBlank() && (!secret.isBlank() || !brevo.isBlank());
+        configured = !url.isBlank() && !key.isBlank() || !from.isBlank() && !secret.isBlank();
     }
 
     /** Answers the same way whether or not the email has an account. */
@@ -68,12 +68,12 @@ class PasswordReset {
             "Mã của bạn: " + code + "\nMã có hiệu lực trong 10 phút. Nếu bạn không yêu cầu, hãy bỏ qua thư này.");
     }
 
-    /** Some hosts block SMTP, so Brevo's HTTPS API is used when a key is set. */
+    /** Some hosts block SMTP, so a Google Apps Script sends the mail over HTTPS when one is set. */
     private void deliver(String to, String subject, String text) {
-        if (!brevoKey.isBlank()) {
-            RestClient.create().post().uri("https://api.brevo.com/v3/smtp/email").header("api-key", brevoKey)
-                .body(Map.of("sender", Map.of("email", from), "to", List.of(Map.of("email", to)), "subject", subject, "textContent", text))
-                .retrieve().toBodilessEntity();
+        if (!scriptUrl.isBlank() && !scriptSecret.isBlank()) {
+            try {
+                ScriptMail.post(scriptUrl, json.writeValueAsString(Map.of("secret", scriptSecret, "to", to, "subject", subject, "text", text)));
+            } catch (com.fasterxml.jackson.core.JsonProcessingException e) { throw new IllegalStateException(e); }
             return;
         }
         var message = new SimpleMailMessage();

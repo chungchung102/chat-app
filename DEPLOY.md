@@ -2,15 +2,15 @@
 
 1. **Atlas**: tạo cluster Free, tạo database user (mật khẩu mạnh), Network Access thêm `0.0.0.0/0`. Lấy chuỗi kết nối và thêm tên database `/chat` trước dấu `?`.
 2. **GitHub**: đẩy thư mục này lên một repo **private** (`Dockerfile` nằm ở gốc repo).
-3. **Brevo** (gửi mã quên mật khẩu, vì Render Free chặn SMTP): xác minh địa chỉ gửi, tạo API key.
+3. **Gửi thư quên mật khẩu** (Render Free chặn SMTP): đăng nhập Gmail dùng để gửi, mở https://script.google.com → New project, dán nội dung `mail-script.gs`. Vào Project Settings → Script properties, thêm `MAIL_SECRET` là một chuỗi ngẫu nhiên dài. Deploy → New deployment → Web app, **Execute as: Me**, **Who has access: Anyone**, cấp quyền gửi thư, rồi sao chép URL kết thúc bằng `/exec`. Sửa script thì phải tạo phiên bản mới trong Manage deployments.
 4. **Render**: New → Web Service → chọn repo → Language: Docker → Instance: Free. Thêm biến môi trường:
 
 | Biến | Giá trị |
 |---|---|
 | `MONGODB_URI` | chuỗi kết nối Atlas |
 | `JWT_SECRET` | chuỗi ngẫu nhiên, ít nhất 32 ký tự |
-| `MAIL_USERNAME` | địa chỉ gửi đã xác minh ở Brevo |
-| `BREVO_API_KEY` | key Brevo |
+| `MAIL_SCRIPT_URL` | URL `/exec` của script |
+| `MAIL_SCRIPT_SECRET` | đúng chuỗi `MAIL_SECRET` |
 | `GEMINI_API_KEY` | key Gemini mới |
 | `PUSH_SUBJECT` | `mailto:email_cua_ban` |
 
